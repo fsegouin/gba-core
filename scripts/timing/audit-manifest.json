@@ -236,7 +236,7 @@
     },
     {
       "path": "scripts/timing/check-gamepak-eeprom-timing.tcl",
-      "sha256": "2fa9ace0d1f76fc3661ab66cb772dc79278323611afbf8e2c6cf031d52945364"
+      "sha256": "fde54b73476c38c3123c4ff81e69f366e8c98dcc8bc1faebab4d2a9aee95d776"
     }
   ],
   "timing_coverage": [

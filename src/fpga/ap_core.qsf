@@ -821,6 +821,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_playtime_host.
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_rtc_elapsed_rebase.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_rtc_persistence_engine.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_rtc_persistence_link.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_gamepak_eeprom.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_save_datatable.sv
 
 set_global_assignment -name SEED 13
@@ -1004,6 +1005,7 @@ set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_RETAIL_CATALOG"
 set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_DETECT"
 set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_AUTO_WRITEBACK"
 set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_EEPROM_WRITEBACK"
+set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_SHARED_EEPROM"
 set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_FLASH128"
 # Keep the last eight pre-write backups per game (CODE-00..07.sav, CODE-bk.idx).
 set_global_assignment -name VERILOG_MACRO "GBK_GAMEPAK_BACKUP_RING"

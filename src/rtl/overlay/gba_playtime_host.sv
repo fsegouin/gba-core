@@ -88,11 +88,11 @@ module gba_playtime_host #(parameter integer CLOCK_HZ=74250000, parameter RTC_PE
     end
     wire playing=running && rtc_boot_ready && !in_menu && !stopped_sync[2] && &header_seen;
     wire [31:0] session_seconds,total_seconds,loaded_total,stats_rdata;
-    wire load_total,export_locked,wall_valid;
+    wire load_total,export_locked,wall_valid,tick;
     wire [23:0] wall_time_bcd;
     gba_playtime_clock #(.CLOCK_HZ(CLOCK_HZ)) clock_counter(.clk,.new_game,.playing,
         .host_toggle,.host_valid,.host_time_bcd,.load_total,.loaded_total,
-        .wall_valid,.wall_time_bcd,.session_seconds,.total_seconds);
+        .wall_valid,.wall_time_bcd,.session_seconds,.total_seconds,.tick);
     wire stats_address=RTC_PERSISTENCE ? bridge_addr>=32'h10000100 && bridge_addr<32'h10000130 : bridge_addr[31:5]==27'h0800008;
     wire [31:0] stats_load_data,stats_addr;
     wire stats_load,stats_export;
@@ -150,7 +150,7 @@ module gba_playtime_host #(parameter integer CLOCK_HZ=74250000, parameter RTC_PE
     wire load_word_read;
     wire [1:0] load_word_index;
     generate if(RTC_PERSISTENCE)begin: persistence
-        gba_rtc_persistence_link #(.CLOCK_HZ(CLOCK_HZ)) link(.clk,.new_game,.load_rtc,.running,.loaded_word,.load_word_read,.load_word_index,
+        gba_rtc_persistence_link #(.CLOCK_HZ(CLOCK_HZ)) link(.clk,.tick,.new_game,.load_rtc,.running,.loaded_word,.load_word_read,.load_word_index,
 `ifdef GBK_SAVESTATE
             .state_lock(state_rtc_lock),.state_start(state_rtc_start),.state_restore(state_rtc_restore),.state_word_write(state_rtc_word_write),
             .state_word_index(state_rtc_word_index),.state_word_data(state_rtc_word_data),.state_word_rdata(state_rtc_word_rdata),

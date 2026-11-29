@@ -1,4 +1,5 @@
 # Measure the physical EEPROM pins against the serial reader's 20-clock guard.
+# The shared-controller build reads EEPROM through gba_gamepak_eeprom.
 if {$argc != 1} {error "Usage: check-gamepak-eeprom-timing.tcl report-prefix"}
 set prefix [lindex $argv 0]
 project_open ap_core
@@ -6,8 +7,8 @@ create_timing_netlist
 read_sdc
 update_timing_netlist
 
-set captures [get_registers {*gba_gamepak_save_import:gamepak_import|serial_byte[0]* *gba_gamepak_save_import:gamepak_import|word[0]* *shared_cart_import.value[0]* *gba_gamepak_eeprom_import:gamepak_eeprom_import|*serial_word[0]* *gba_gamepak_eeprom_import:gamepak_eeprom_import|sample_word[0]*}]
-set drivers [get_registers {*gba_gamepak_save_import:gamepak_import|* *gba_gamepak_eeprom_import:gamepak_eeprom_import|* *shared_cart_import.value[31]*}]
+set captures [get_registers {*gba_gamepak_save_import:gamepak_import|serial_byte[0]* *gba_gamepak_save_import:gamepak_import|word[0]* *shared_cart_import.value[0]* *gba_gamepak_eeprom_import:gamepak_eeprom_import|*serial_word[0]* *gba_gamepak_eeprom_import:gamepak_eeprom_import|sample_word[0]* *gba_gamepak_eeprom:gamepak_eeprom|buffer[0]* *gba_gamepak_eeprom:gamepak_eeprom|size_differ* *gba_gamepak_eeprom:gamepak_eeprom|size_blank* *gba_gamepak_eeprom:gamepak_eeprom|poll_busy*}]
+set drivers [get_registers {*gba_gamepak_save_import:gamepak_import|* *gba_gamepak_eeprom_import:gamepak_eeprom_import|* *shared_cart_import.value[31]* *gba_gamepak_eeprom:gamepak_eeprom|*}]
 if {![get_collection_size $captures] || ![get_collection_size $drivers]} {error "Missing EEPROM pin endpoints"}
 set pins {cart_tran_bank0[4] cart_tran_bank0[5] cart_tran_bank0[6] cart_tran_bank3[0] cart_tran_bank3[7] cart_tran_bank2_dir cart_tran_bank3_dir cart_tran_bank1_dir}
 set corners 0

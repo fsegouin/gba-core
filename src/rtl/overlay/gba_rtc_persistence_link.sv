@@ -1,8 +1,9 @@
 // Host-side command ownership. Boot waits only for initialization/import, never
-// during ordinary gameplay. Missing host time gets a bounded 100 ms grace
-// after the framework releases reset; ROM loading/Prerun can take seconds.
+// during ordinary gameplay. Missing host time gets a bounded grace of at least
+// 100 ms of running time after the framework releases reset; ROM
+// loading/Prerun can take seconds. The grace counts the shared playtime tick.
 module gba_rtc_persistence_link #(parameter integer CLOCK_HZ=74250000)(
-    input wire clk,new_game,load_rtc,running,
+    input wire clk,tick,new_game,load_rtc,running,
 `ifdef GBK_SAVESTATE
     input wire state_lock,state_start,state_restore,state_word_write,
     input wire [1:0] state_word_index,
@@ -27,7 +28,10 @@ module gba_rtc_persistence_link #(parameter integer CLOCK_HZ=74250000)(
     output wire [97:0] snapshot,
     output reg boot_ready=1
 );
-    localparam integer WAIT_CYCLES=CLOCK_HZ/10>0 ? CLOCK_HZ/10 : 1;
+    // Same tick rate as gba_playtime_clock. The first counted tick can follow
+    // immediately, so one extra tick keeps the grace at least 100 ms.
+    localparam integer TICK_HZ=CLOCK_HZ%16==0 ? 16 : CLOCK_HZ%8==0 ? 8 : CLOCK_HZ%4==0 ? 4 : CLOCK_HZ%2==0 ? 2 : 1;
+    localparam integer WAIT_CYCLES=(TICK_HZ+9)/10+1;
     localparam integer WAIT_BITS=$clog2(WAIT_CYCLES+1);
     (* preserve, dont_merge, altera_attribute="-name AUTO_SHIFT_REGISTER_RECOGNITION OFF; -name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] ack_sync=0;
     reg inflight=0,stale=0,clear_pending=0,load_pending=0;
@@ -71,7 +75,7 @@ module gba_rtc_persistence_link #(parameter integer CLOCK_HZ=74250000)(
             end
         end
 `endif
-        if((clear_pending || load_pending) && running && !time_ready)wait_count<=wait_count+1'b1;
+        if((clear_pending || load_pending) && running && !time_ready && tick)wait_count<=wait_count+1'b1;
         if(inflight)begin
             if(ack_sync[2]==request_toggle)begin
                 inflight<=0;

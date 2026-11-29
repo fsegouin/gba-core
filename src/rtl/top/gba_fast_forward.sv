@@ -2,33 +2,70 @@
 // Host preference survives guest reset like the other Interact settings.
 // Only a synchronized request enters the execution domain. Speed is a host
 // control, not architectural state and does not change the save image layout.
-module gba_fast_forward(
-    input wire host_clk,cpu_clk,reset,in_menu,suspended,hold_button,
+//
+// Fast-forward mode (0x10000010): 0 hold the button, 1 always on, 2 each press
+// toggles. Values 0 and 1 keep the meaning of the former on/off checkbox.
+// Turbo (0x10000028): 0 off, 1 A, 2 B. While its button is held the chosen
+// GBA button is pressed for TURBO_FRAMES frames and released for as many,
+// counted on the displayed frame start; a new press starts pressed at once.
+// The Pocket's Controls page can move either function to another button.
+module gba_fast_forward #(parameter integer TURBO_FRAMES=2)(
+    input wire host_clk,cpu_clk,reset,in_menu,suspended,
+    input wire hold_button,  // Fast-forward: X unless remapped on the Pocket
+    input wire turbo_button, // Turbo: Y unless remapped
+    input wire frame_start,  // video clock; one displayed frame per pulse
+    output reg turbo_a=0,
+    output reg turbo_b=0,
     input wire bridge_wr,bridge_rd,endian_little,
     input wire [31:0] bridge_addr,bridge_wdata,
     output wire [31:0] bridge_rdata,
     output wire active,realign,mute_audio,
     output wire [1:0] speed
 );
-    reg menu_enabled=0;
+    reg [1:0] menu_mode=0,turbo_mode=0;
     reg menu_mute=0;
     reg [1:0] menu_speed=1;
     reg [31:0] read_data=0;
     wire [31:0] setting_data=endian_little ?
         {bridge_wdata[7:0],bridge_wdata[15:8],bridge_wdata[23:16],bridge_wdata[31:24]} : bridge_wdata;
     always @(posedge host_clk)begin
-        if(bridge_wr && bridge_addr==32'h10000010)menu_enabled<=setting_data[0];
+        if(bridge_wr && bridge_addr==32'h10000010)menu_mode<=setting_data<=2 ? setting_data[1:0] : 2'd0;
+        if(bridge_wr && bridge_addr==32'h10000028)turbo_mode<=setting_data<=2 ? setting_data[1:0] : 2'd0;
         if(bridge_wr && bridge_addr==32'h10000018)menu_mute<=setting_data[0];
         if(bridge_wr && bridge_addr==32'h10000014)
             menu_speed<=setting_data<=2 ? setting_data[1:0] : 2'd1;
         if(bridge_rd)begin
             case(bridge_addr)
-                32'h10000010:read_data<={31'd0,menu_enabled};
+                32'h10000010:read_data<={30'd0,menu_mode};
+                32'h10000028:read_data<={30'd0,turbo_mode};
                 32'h10000014:read_data<={30'd0,menu_speed};
                 32'h10000018:read_data<={31'd0,menu_mute};
                 default:read_data<=0;
             endcase
         end
+    end
+    wire forward_button=hold_button;
+    wire repeat_button=turbo_button;
+    reg forward_previous=0,forward_toggled=0,forward_wanted=0;
+    reg repeat_previous=0,repeat_phase=0;
+    reg [$clog2(TURBO_FRAMES+1)-1:0] repeat_count=0;
+    (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] frame_sync=0;
+    wire frame_tick=frame_sync[1] && !frame_sync[2];
+    always @(posedge host_clk)begin
+        forward_previous<=forward_button;
+        // A toggle starts off and is dropped when the mode changes.
+        if(menu_mode!=2)forward_toggled<=0;
+        else if(forward_button && !forward_previous && !in_menu)forward_toggled<=!forward_toggled;
+        forward_wanted<=menu_mode==1 || (menu_mode==2 ? forward_toggled : forward_button);
+        frame_sync<={frame_sync[1:0],frame_start};
+        repeat_previous<=repeat_button;
+        if(repeat_button && !repeat_previous)begin repeat_phase<=1;repeat_count<=0;end
+        else if(frame_tick)begin
+            if(repeat_count==TURBO_FRAMES-1)begin repeat_count<=0;repeat_phase<=!repeat_phase;end
+            else repeat_count<=repeat_count+1'b1;
+        end
+        turbo_a<=turbo_mode==1 && repeat_button && repeat_phase;
+        turbo_b<=turbo_mode==2 && repeat_button && repeat_phase;
     end
     assign bridge_rdata=endian_little ?
         {read_data[7:0],read_data[15:8],read_data[23:16],read_data[31:24]} : read_data;
@@ -52,7 +89,7 @@ module gba_fast_forward(
             speed_low_sync<=3'b111;speed_high_sync<=0;
         end
         else begin
-            request_sync<={request_sync[1:0],(menu_enabled || hold_button) && !in_menu && !suspended};
+            request_sync<={request_sync[1:0],forward_wanted && !in_menu && !suspended};
             mute_sync<={mute_sync[1:0],menu_mute};
             speed_low_sync<={speed_low_sync[1:0],menu_speed[0]};
             speed_high_sync<={speed_high_sync[1:0],menu_speed[1]};

@@ -25,8 +25,17 @@ module gba_cartridge_rtc #(parameter integer CLOCK_HZ=39936000, parameter RTC_PE
     output reg read_enable=0,
     output reg irq=0
 );
-    localparam integer COUNTER_BITS=$clog2(CLOCK_HZ);
-    reg [COUNTER_BITS-1:0] subsecond=0;
+    // One free-running prescaler serves the calendar and the persistence
+    // epoch. Each keeps a small tick count whose phase it restarts on its own
+    // events, to within one tick (1/16 s at the production clocks).
+    localparam integer TICK_HZ=CLOCK_HZ%16==0 ? 16 : CLOCK_HZ%8==0 ? 8 : CLOCK_HZ%4==0 ? 4 : CLOCK_HZ%2==0 ? 2 : 1;
+    localparam integer TICK_CYCLES=CLOCK_HZ/TICK_HZ;
+    localparam integer PRESCALE_BITS=TICK_CYCLES>1 ? $clog2(TICK_CYCLES) : 1;
+    localparam integer SUBSECOND_BITS=TICK_HZ>1 ? $clog2(TICK_HZ) : 1;
+    reg [PRESCALE_BITS-1:0] prescale=0;
+    wire tick=prescale==TICK_CYCLES-1;
+    always @(posedge clk)prescale<=tick ? 1'b0 : prescale+1'b1;
+    reg [SUBSECOND_BITS-1:0] subsecond=0;
     reg [7:0] year=0,month=1,day=1,hour=0,minute=0,second=0;
     reg [2:0] weekday=6;
     reg clock_valid=0;
@@ -35,6 +44,7 @@ module gba_cartridge_rtc #(parameter integer CLOCK_HZ=39936000, parameter RTC_PE
     reg host_event=0;
     reg calendar_write=0,calendar_date_write=0;
     reg [55:0] calendar_payload=0;
+    wire second_tick=clock_valid && tick && subsecond==TICK_HZ-1;
     function automatic [7:0] bcd_next(input [7:0] value);
         bcd_next=value[3:0]==9 ? value+7 : value+1'b1;
     endfunction
@@ -89,7 +99,7 @@ module gba_cartridge_rtc #(parameter integer CLOCK_HZ=39936000, parameter RTC_PE
     wire [1:0] persistence_field;
     wire [7:0] persistence_value;
     generate if(RTC_PERSISTENCE)begin: persistence
-        gba_rtc_persistence_engine #(.CLOCK_HZ(CLOCK_HZ)) engine(.clk,.host_event,.host_epoch,
+        gba_rtc_persistence_engine #(.TICK_HZ(TICK_HZ)) engine(.clk,.tick,.host_event,.host_epoch,
             .live_calendar({second,minute,hour,5'd0,weekday,day,month,year}),
             .live_control(control),.live_valid(clock_valid),.request_toggle(persistence_request),
             .operation(persistence_operation),.payload(persistence_payload),
@@ -136,7 +146,7 @@ module gba_cartridge_rtc #(parameter integer CLOCK_HZ=39936000, parameter RTC_PE
                 year<=calendar_payload[7:0];month<=calendar_payload[15:8];day<=calendar_payload[23:16];weekday<=calendar_payload[26:24];
             end
         end else begin
-            if(clock_valid && subsecond==CLOCK_HZ-1)begin
+            if(second_tick)begin
                 subsecond<=0;
                 if(second!=8'h59)second<=bcd_next(second);
                 else begin
@@ -150,10 +160,10 @@ module gba_cartridge_rtc #(parameter integer CLOCK_HZ=39936000, parameter RTC_PE
                         end
                     end
                 end
-            end else if(clock_valid)subsecond<=subsecond+1'b1;
+            end else if(clock_valid && tick)subsecond<=subsecond+1'b1;
             // The ordinary midnight increment also serves offline whole days.
             // Restore runs before guest execution and holds clock_valid low.
-            if(persistence_day || (clock_valid && subsecond==CLOCK_HZ-1 && second==8'h59 && minute==8'h59 && hour==8'h23))begin
+            if(persistence_day || (second_tick && second==8'h59 && minute==8'h59 && hour==8'h23))begin
                 weekday<=weekday==6 ? 3'd0 : weekday+1'b1;
                 if(day!=last_day)day<=bcd_next(day);
                 else begin

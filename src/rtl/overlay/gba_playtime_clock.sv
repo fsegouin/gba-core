@@ -10,10 +10,20 @@ module gba_playtime_clock #(parameter integer CLOCK_HZ=74250000)(
     output reg wall_valid=0,
     output reg [23:0] wall_time_bcd=0,
     output reg [31:0] session_seconds=0,
-    output reg [31:0] total_seconds=0
+    output reg [31:0] total_seconds=0,
+    output wire tick
 );
-    localparam integer COUNTER_BITS=$clog2(CLOCK_HZ);
-    reg [COUNTER_BITS-1:0] wall_phase=0,play_phase=0;
+    // One free-running prescaler serves every host-domain timer. Each user
+    // keeps only a small tick count, so its own phase still restarts or
+    // pauses independently, to within one tick (1/16 s for 74.25 MHz).
+    localparam integer TICK_HZ=CLOCK_HZ%16==0 ? 16 : CLOCK_HZ%8==0 ? 8 : CLOCK_HZ%4==0 ? 4 : CLOCK_HZ%2==0 ? 2 : 1;
+    localparam integer TICK_CYCLES=CLOCK_HZ/TICK_HZ;
+    localparam integer PRESCALE_BITS=TICK_CYCLES>1 ? $clog2(TICK_CYCLES) : 1;
+    localparam integer PHASE_BITS=TICK_HZ>1 ? $clog2(TICK_HZ) : 1;
+    reg [PRESCALE_BITS-1:0] prescale=0;
+    assign tick=prescale==TICK_CYCLES-1;
+    always @(posedge clk)prescale<=tick ? 1'b0 : prescale+1'b1;
+    reg [PHASE_BITS-1:0] wall_phase=0,play_phase=0;
     reg host_seen=0;
     wire [32:0] merged_total={1'b0,loaded_total}+total_seconds;
     function automatic [7:0] bcd_next(input [7:0] value);
@@ -26,8 +36,8 @@ module gba_playtime_clock #(parameter integer CLOCK_HZ=74250000)(
         if(host_toggle!=host_seen)begin
             host_seen<=host_toggle;
             if(host_valid && host_ok)begin wall_time_bcd<=host_time_bcd[23:0];wall_phase<=0;wall_valid<=1;end
-        end else if(wall_valid)begin
-            if(wall_phase==CLOCK_HZ-1)begin
+        end else if(wall_valid && tick)begin
+            if(wall_phase==TICK_HZ-1)begin
                 wall_phase<=0;
                 if(wall_time_bcd[7:0]!=8'h59)wall_time_bcd[7:0]<=bcd_next(wall_time_bcd[7:0]);
                 else begin
@@ -46,8 +56,8 @@ module gba_playtime_clock #(parameter integer CLOCK_HZ=74250000)(
             // (total is still 0), while a Play Cartridge sidecar that arrives
             // after a wake must keep the time already played since then.
             if(load_total)total_seconds<=merged_total[32] ? 32'hffffffff : merged_total[31:0];
-            if(playing)begin
-                if(play_phase==CLOCK_HZ-1)begin
+            if(playing && tick)begin
+                if(play_phase==TICK_HZ-1)begin
                     play_phase<=0;
                     if(session_seconds!=32'hffffffff)session_seconds<=session_seconds+1'b1;
                     if(!load_total && total_seconds!=32'hffffffff)total_seconds<=total_seconds+1'b1;

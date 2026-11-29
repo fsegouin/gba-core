@@ -537,6 +537,10 @@ generate for(cart_progress_bit=0;cart_progress_bit<7;cart_progress_bit=cart_prog
         cart_progress_gray_video[cart_progress_bit];
 end endgenerate
 wire cart_load_failed_video;
+// No usable GBA cartridge reported by the Pocket (for example an empty slot).
+wire cart_load_missing_video;
+synch_3 cart_load_missing_sync(.i(cart_trial_rejected),.o(cart_load_missing_video),
+    .clk(clk_core_12288),.rise(),.fall());
 synch_3 cart_load_failed_sync(.i(cart_boot_failed || cart_trial_rejected),.o(cart_load_failed_video),
     .clk(clk_core_12288),.rise(),.fall());
 // Shown from the first scanout frame until the guest is released.
@@ -748,7 +752,12 @@ localparam CART_LINEAR_WRITEBACK=0;
 `else
 localparam CART_LINEAR_WRITEBACK=CART_LINEAR_SAVE;
 `endif
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+// The shared save controller imports and writes back EEPROM as well.
+wire cart_use_boot_import=!CART_LINEAR_WRITEBACK && cart_save_linear;
+`else
 wire cart_use_boot_import=cart_eeprom_owner || (!CART_LINEAR_WRITEBACK && cart_save_linear);
+`endif
 wire [23:0] cart_import_pins,cart_save_pins;
 wire cart_import_high,cart_import_ad,cart_import_cs1,cart_import_cs2,cart_import_rd,cart_import_wr;
 wire cart_save_high,cart_save_ad,cart_save_cs1,cart_save_cs2,cart_save_rd_n,cart_save_wr_n;
@@ -786,13 +795,21 @@ wire cart_eeprom_allowed;
 // Every EEPROM session commits once its import has finished; the import
 // writes the cart only when trusted at the game's width, and otherwise saves
 // the session to CODE-unsaved.sav.
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+wire cart_eeprom_writeback;
+`else
 wire cart_eeprom_writeback=cart_save_media && cart_eeprom_owner && cart_import_done;
+`endif
 `else
 wire cart_eeprom_writeback=cart_save_media && cart_eeprom_owner && cart_import_ok && cart_eeprom_width_ok &&
     cart_eeprom_allowed;
 `endif
 wire cart_eeprom_backup_fallback;
 `endif
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+assign {cart_import_busy,cart_import_done,cart_import_ok,cart_import_write,cart_import_word,cart_import_wdata}=0;
+assign {cart_import_pins,cart_import_high,cart_import_ad,cart_import_cs1,cart_import_cs2,cart_import_rd,cart_import_wr}=0;
+`else
 gba_gamepak_save_import #(
 `ifndef GBK_GAMEPAK_IMPORT_ONLY
     // The writeback controller imports byte-wide saves itself.
@@ -825,6 +842,7 @@ gba_gamepak_save_import #(
     .write_permitted(cart_eeprom_width_ok),.backup_fallback(cart_eeprom_backup_fallback)
 `endif
     );
+`endif
 `ifdef GBK_GAMEPAK_IMPORT_ONLY
 assign {cart_save_rd,cart_save_lock,cart_save_reset_block}=0;
 `ifndef GBK_GAMEPAK_NATIVE_PREFLIGHT
@@ -839,7 +857,10 @@ assign {cart_save_pins,cart_save_high,cart_save_ad,cart_save_cs1,cart_save_cs2,c
 `else
 wire cart_save_enabled=cart_save_media && !cart_use_boot_import;
 wire cart_parallel_lock,cart_parallel_reset_block;
-`ifdef GBK_GAMEPAK_EEPROM_WRITEBACK
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+assign cart_save_lock=cart_parallel_lock;
+assign cart_save_reset_block=cart_parallel_reset_block;
+`elsif GBK_GAMEPAK_EEPROM_WRITEBACK
 assign cart_save_lock=cart_parallel_lock || cart_eeprom_lock;
 assign cart_save_reset_block=cart_parallel_reset_block || cart_eeprom_reset_block;
 `else
@@ -873,7 +894,9 @@ wire cart_commit_start;
 `ifdef GBK_GAMEPAK_AUTO_WRITEBACK
 // Saves reach the cartridge automatically; there is no menu command.
 gba_gamepak_save_scheduler writeback_schedule(
-`ifdef GBK_GAMEPAK_EEPROM_WRITEBACK
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .clk(clk_74a),.enable(cart_save_enabled && cart_parallel_ok || cart_eeprom_writeback),
+`elsif GBK_GAMEPAK_EEPROM_WRITEBACK
     .clk(clk_74a),.enable((cart_save_enabled && cart_parallel_ok) || cart_eeprom_writeback),
 `else
     .clk(clk_74a),.enable(cart_save_enabled && cart_parallel_ok),
@@ -885,8 +908,12 @@ gba_gamepak_save_scheduler writeback_schedule(
     .tick(cart_apf_timeout_tick),.guest_write(guest_save_written || cart_eeprom_commit_now),
     .restore_write(pstate_save_write && (pstate_save_eeprom==cart_eeprom_owner)),.restore_done(cart_restore_done),
     .reset_pending(pstate_reset_request),
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .busy(cart_parallel_busy),.result(cart_parallel_result),.start(cart_commit_start),
+`else
     .busy(cart_eeprom_owner ? cart_import_busy : cart_parallel_busy),
     .result(cart_eeprom_owner ? cart_eeprom_result : cart_parallel_result),.start(cart_commit_start),
+`endif
 `else
     .tick(cart_apf_timeout_tick),.guest_write(guest_save_written),
     .restore_write(pstate_save_write && !pstate_save_eeprom),.restore_done(cart_restore_done),
@@ -919,9 +946,18 @@ gba_gamepak_save #(.LINEAR_SAVE(CART_LINEAR_WRITEBACK)
 `ifdef GBK_GAMEPAK_FLASH128
     ,.ADDRESS_BITS(17),.LARGE_SAVE(1)
 `endif
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    ,.EEPROM_MEDIA(1)
+`endif
     ) gamepak_save(
 `ifdef GBK_GAMEPAK_FLASH128
     .large_save(cart_save_large),
+`endif
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .eeprom(cart_eeprom_owner),.eeprom_narrow(cart_eeprom_narrow),.write_permitted(cart_eeprom_width_ok),
+    .writeback_allowed(cart_eeprom_allowed),
+`else
+    .eeprom(1'b0),.eeprom_narrow(1'b0),.write_permitted(1'b0),.writeback_allowed(),
 `endif
     .clk(clk_74a),.enable(cart_save_enabled),.import_start(cart_save_import_start),
     .commit_start(cart_commit_start),.locked(cart_save_locked),.linear_save(cart_save_linear),
@@ -932,11 +968,35 @@ gba_gamepak_save #(.LINEAR_SAVE(CART_LINEAR_WRITEBACK)
     .write_lock(cart_parallel_lock),.reset_block(cart_parallel_reset_block),.busy(cart_parallel_busy),.import_done(cart_parallel_done),
     .import_ok(cart_parallel_ok),.result(cart_parallel_result),
     .flash_request(flash_request),.flash_operation(flash_operation),
-    .flash_address(flash_address),.flash_wdata(flash_wdata),.flash_ready(flash_ready),
-    .flash_done(flash_done),.flash_error(flash_error),.flash_rdata(flash_rdata),.flash_id(flash_id),
+    .flash_address(flash_address),.flash_wdata(flash_wdata),.flash_ready(media_ready),
+    .flash_done(media_done),.flash_error(media_error),.flash_rdata(media_rdata),.flash_id(flash_id),
     .raw_read(cart_parallel_rd),.raw_write(cart_parallel_wr),.raw_address(cart_parallel_word),.raw_wdata(cart_parallel_wdata),
     .raw_idle(pstate_save_idle),.raw_done(pstate_save_done),.raw_error(gba_save_fault),.raw_rdata(gba_save_rdata),
     .backup_read(cart_backup_read),.backup_word(cart_backup_word),.backup_rdata(cart_backup_rdata));
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+// Every EEPROM session commits once its import has finished; the controller
+// writes the cart only when trusted at the game's width, and otherwise saves
+// the session to CODE-unsaved.sav.
+assign cart_eeprom_writeback=cart_save_media && cart_eeprom_owner && cart_parallel_done;
+`endif
+// One engine answers the controller's byte requests: EEPROM or Flash/SRAM.
+wire media_ready,media_done,media_error;
+wire [7:0] media_rdata;
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+wire eeprom_ready,eeprom_done,eeprom_error,eeprom_high,eeprom_ad,eeprom_cs1,eeprom_cs2,eeprom_rd,eeprom_wr;
+wire [7:0] eeprom_rdata;
+wire [23:0] eeprom_pins;
+gba_gamepak_eeprom gamepak_eeprom(.clk(clk_74a),.enable(cart_save_enabled && cart_eeprom_owner),
+    .request(flash_request && cart_eeprom_owner),.operation(flash_operation),.address(flash_address[12:0]),
+    .write_data(flash_wdata),.serial_in(cart_tran_bank3[0]),
+    .ready(eeprom_ready),.done(eeprom_done),.error(eeprom_error),.read_data(eeprom_rdata),.narrow(cart_eeprom_narrow),
+    .pin_address_data(eeprom_pins),.high_drive(eeprom_high),.ad_drive(eeprom_ad),
+    .cs1_n(eeprom_cs1),.cs2_n(eeprom_cs2),.rd_n(eeprom_rd),.wr_n(eeprom_wr));
+assign {media_ready,media_done,media_error,media_rdata}=cart_eeprom_owner ?
+    {eeprom_ready,eeprom_done,eeprom_error,eeprom_rdata} : {flash_ready,flash_done,flash_error,flash_rdata};
+`else
+assign {media_ready,media_done,media_error,media_rdata}={flash_ready,flash_done,flash_error,flash_rdata};
+`endif
 // The save controller holds its cursor and source byte until Flash replies.
 gba_gamepak_flash #(.LATCH_REQUEST(0),.LINEAR_SAVE(CART_LINEAR_WRITEBACK)
 `ifdef GBK_GAMEPAK_FLASH128
@@ -946,7 +1006,12 @@ gba_gamepak_flash #(.LATCH_REQUEST(0),.LINEAR_SAVE(CART_LINEAR_WRITEBACK)
 `ifdef GBK_GAMEPAK_FLASH128
     .large_chip(cart_save_large),
 `endif
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .clk(clk_74a),.enable(cart_save_enabled && cart_parallel_busy && !cart_eeprom_owner),
+    .request(flash_request && !cart_eeprom_owner),
+`else
     .clk(clk_74a),.enable(cart_save_enabled && cart_parallel_busy),.request(flash_request),
+`endif
     .linear_save(cart_save_linear),
     .operation(flash_operation),.address(flash_address),.write_data(flash_wdata),.data_in(cart_tran_bank1),
     .ready(flash_ready),.done(flash_done),.error(flash_error),.read_data(flash_rdata),.chip_id(flash_id),
@@ -959,7 +1024,10 @@ gba_gamepak_save_backup #(.VARIABLE_PROFILE(CART_LINEAR_WRITEBACK),.USE_TIMEOUT_
     ,.RING_SLOTS(8)
 `endif
     ) gamepak_backup(
-`ifdef GBK_GAMEPAK_EEPROM_WRITEBACK
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .clk(clk_74a),.enable(cart_save_enabled),.request(cart_save_backup_request),
+    .fallback(cart_save_backup_fallback),
+`elsif GBK_GAMEPAK_EEPROM_WRITEBACK
     .clk(clk_74a),.enable(cart_save_enabled || cart_eeprom_writeback),
     .request(cart_eeprom_owner ? cart_eeprom_backup_request : cart_save_backup_request),
     .fallback(cart_eeprom_owner ? cart_eeprom_backup_fallback : cart_save_backup_fallback),
@@ -978,7 +1046,9 @@ gba_gamepak_save_backup #(.VARIABLE_PROFILE(CART_LINEAR_WRITEBACK),.USE_TIMEOUT_
 `endif
 
     .fill_chunk(cart_backup_fill),.chunk_offset(cart_backup_chunk_offset),
-`ifdef GBK_GAMEPAK_EEPROM_WRITEBACK
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .chunk_filled(cart_backup_filled),.chunk_error(cart_backup_chunk_error),
+`elsif GBK_GAMEPAK_EEPROM_WRITEBACK
     .chunk_filled(cart_eeprom_owner ? cart_eeprom_backup_filled : cart_backup_filled),
     .chunk_error(!cart_eeprom_owner && cart_backup_chunk_error),
 `else
@@ -987,7 +1057,9 @@ gba_gamepak_save_backup #(.VARIABLE_PROFILE(CART_LINEAR_WRITEBACK),.USE_TIMEOUT_
 
     .ready(cart_backup_ready),.error(cart_backup_error),.active(cart_backup_active),
     .bridge_rd(bridge_rd),.bridge_wr(bridge_wr),.bridge_addr(bridge_addr),
-`ifdef GBK_GAMEPAK_EEPROM_WRITEBACK
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .bridge_wdata(bridge_wr_data),.backup_rdata(cart_backup_rdata),
+`elsif GBK_GAMEPAK_EEPROM_WRITEBACK
     .bridge_wdata(bridge_wr_data),.backup_rdata(cart_eeprom_owner ? cart_eeprom_backup_rdata : cart_backup_rdata),
 `else
     .bridge_wdata(bridge_wr_data),.backup_rdata(cart_backup_rdata),
@@ -998,7 +1070,9 @@ gba_gamepak_save_backup #(.VARIABLE_PROFILE(CART_LINEAR_WRITEBACK),.USE_TIMEOUT_
     .command_done(target_dataslot_done),.command_error(target_dataslot_err),
     .bridge_rdata(cart_backup_bridge_rdata),.transfer_address(cart_backup_transfer),
     .transfer_offset(cart_backup_offset),.transfer_length(cart_backup_length));
-`ifdef GBK_GAMEPAK_EEPROM_WRITEBACK
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+assign cart_save_rd=cart_parallel_rd;
+`elsif GBK_GAMEPAK_EEPROM_WRITEBACK
 assign cart_save_rd=cart_eeprom_owner ? cart_eeprom_rd : cart_parallel_rd;
 `else
 assign cart_save_rd=cart_parallel_rd;
@@ -1014,6 +1088,9 @@ assign cart_save_wdata=cart_use_boot_import ? cart_import_wdata : cart_parallel_
 assign {cart_save_pins,cart_save_high,cart_save_ad,cart_save_cs1,cart_save_cs2,cart_save_rd_n,cart_save_wr_n}=
     cart_use_boot_import ?
         {cart_import_pins,cart_import_high,cart_import_ad,cart_import_cs1,cart_import_cs2,cart_import_rd,cart_import_wr} :
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+        cart_eeprom_owner ? {eeprom_pins,eeprom_high,eeprom_ad,eeprom_cs1,eeprom_cs2,eeprom_rd,eeprom_wr} :
+`endif
         {flash_pin_data,flash_pin_address,flash_data_drive,flash_address_drive,1'b1,flash_cs2,flash_rd,flash_wr};
 `endif
 `ifndef GBK_GAMEPAK_NATIVE_BUS
@@ -1226,7 +1303,8 @@ always @(*) begin
         if(bridge_addr==32'h1000001C) bridge_rd_data <= gba_soft_colors_rdata;
         else
 `ifdef GBK_FAST_FORWARD
-        if(bridge_addr==32'h10000010 || bridge_addr==32'h10000014 || bridge_addr==32'h10000018) bridge_rd_data <= gba_fast_forward_rdata;
+        if(bridge_addr==32'h10000010 || bridge_addr==32'h10000014 || bridge_addr==32'h10000018 ||
+            bridge_addr==32'h10000028) bridge_rd_data <= gba_fast_forward_rdata;
         else
 `endif
 `ifdef GBK_PLAYTIME
@@ -2319,9 +2397,10 @@ gba_playtime_overlay #(
 `endif
     ) playtime_overlay(.clk(clk_core_12288),.reset(core_video_reset),
 `ifdef GBK_GAMEPAK_LOADING_SCREEN
-    .loading(cart_loading_video),.load_failed(cart_load_failed_video),.load_progress(cart_progress_video),
+    .loading(cart_loading_video),.load_failed(cart_load_failed_video),.load_missing(cart_load_missing_video),
+    .load_progress(cart_progress_video),
 `else
-    .loading(1'b0),.load_failed(1'b0),.load_progress(8'd0),
+    .loading(1'b0),.load_failed(1'b0),.load_missing(1'b0),.load_progress(8'd0),
 `endif
     .rgb_in(gba_apf_rgb),.de_in(gba_apf_de),.skip_in(gba_apf_skip),.hs_in(gba_apf_hs),.vs_in(gba_apf_vs),
     .show(gba_overlay_show),.corner(gba_overlay_corner),.wall_valid(gba_overlay_wall_valid),
@@ -2458,6 +2537,9 @@ wire [31:0] gba_rom_or_bios_load_data=gba_load_wdata;
 // Ignore optional RTC trailers beyond the 128 KiB Flash array.
 wire gba_save_load_write = gba_save_write_allowed && bridge_wr && bridge_addr[31:24] == 8'h0e &&
                           bridge_addr[23:17] == 0;
+`ifdef GBK_FAST_FORWARD
+wire gba_turbo_a,gba_turbo_b; // Fast-forward module: VBlank-paced turbo
+`endif
 wire [9:0] gba_controller_keys = {
     ~cont1_key[8],  // L
     ~cont1_key[9],  // R
@@ -2467,8 +2549,13 @@ wire [9:0] gba_controller_keys = {
     ~cont1_key[3],  // Right
     ~cont1_key[15], // Start
     ~cont1_key[14], // Select
+`ifdef GBK_FAST_FORWARD
+    ~(cont1_key[5] || gba_turbo_b),  // B (turbo adds presses)
+    ~(cont1_key[4] || gba_turbo_a)   // A
+`else
     ~cont1_key[5],  // B
     ~cont1_key[4]   // A
+`endif
 };
 
 `ifdef GBK_FAST_FORWARD
@@ -2489,7 +2576,8 @@ gba_fast_forward fast_forward_control(.host_clk(clk_74a),.cpu_clk(clk_core_39936
         || (cart_trial_selected && !cart_boot_release_ack)
 `endif
     ),
-    .hold_button(cont1_key[6]),.bridge_wr(bridge_wr),.bridge_rd(bridge_rd),
+    .hold_button(cont1_key[6]),.turbo_button(cont1_key[7]),.frame_start(gba_apf_vs),
+    .turbo_a(gba_turbo_a),.turbo_b(gba_turbo_b),.bridge_wr(bridge_wr),.bridge_rd(bridge_rd),
     .endian_little(bridge_endian_little),.bridge_addr(bridge_addr),.bridge_wdata(bridge_wr_data),
     .bridge_rdata(gba_fast_forward_rdata),.active(gba_fast_forward_active),.realign(gba_fast_forward_realign),
     .speed(gba_fast_forward_speed),.mute_audio(gba_fast_forward_mute));
@@ -2604,11 +2692,19 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
 `endif
         ),.state_save_raw_eeprom(pstate_save_eeprom && pstate_save_access
 `ifdef GBK_GAMEPAK_SERIAL_IMPORT
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+        || (cart_eeprom_owner && cart_parallel_busy)
+`else
         || (cart_eeprom_owner && cart_import_busy)
+`endif
 `endif
         ),
 `ifdef GBK_GAMEPAK_SERIAL_IMPORT
+`ifdef GBK_GAMEPAK_SHARED_EEPROM
+    .cart_eeprom_import(cart_eeprom_owner && cart_parallel_busy),
+`else
     .cart_eeprom_import(cart_eeprom_owner && cart_import_busy),
+`endif
 `endif
     .state_save_raw_idle(pstate_save_idle),.state_save_raw_done(pstate_save_done),
     .state_cpu_quiescent(pstate_cpu_idle),.state_dma_quiescent(pstate_dma_idle),.state_held(pstate_held),

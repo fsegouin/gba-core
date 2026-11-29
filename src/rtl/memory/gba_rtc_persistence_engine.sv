@@ -1,7 +1,8 @@
 // Guest-clock owner of persistence operations. Command data stays frozen until
 // acknowledgement; reply data stays frozen until the next snapshot command.
-module gba_rtc_persistence_engine #(parameter integer CLOCK_HZ=39936000)(
-    input wire clk,host_event,
+// The epoch counts ticks of the calendar's shared prescaler (TICK_HZ per s).
+module gba_rtc_persistence_engine #(parameter integer TICK_HZ=16)(
+    input wire clk,tick,host_event,
     input wire [31:0] host_epoch,
     input wire [55:0] live_calendar,
     input wire [7:0] live_control,
@@ -19,14 +20,14 @@ module gba_rtc_persistence_engine #(parameter integer CLOCK_HZ=39936000)(
     output wire [1:0] adjust_field,
     output wire [7:0] adjust_value
 );
-    localparam integer FRACTION_BITS=$clog2(CLOCK_HZ);
+    localparam integer FRACTION_BITS=TICK_HZ>1 ? $clog2(TICK_HZ) : 1;
     reg [31:0] epoch=0;
     reg [FRACTION_BITS-1:0] fraction=0;
     reg epoch_valid=0;
     always @(posedge clk)begin
         if(host_event)begin epoch<=host_epoch;fraction<=0;epoch_valid<=1;end
-        else if(epoch_valid)begin
-            if(fraction==CLOCK_HZ-1)begin
+        else if(epoch_valid && tick)begin
+            if(fraction==TICK_HZ-1)begin
                 fraction<=0;if(epoch!=32'hffffffff)epoch<=epoch+1'b1;
             end else fraction<=fraction+1'b1;
         end

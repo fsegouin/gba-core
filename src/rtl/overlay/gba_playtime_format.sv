@@ -65,7 +65,10 @@ endmodule
 // Settings and formatted values must be held in this clock domain. Snapshot
 // them at VS so changing counters/settings cannot tear a displayed frame.
 // LOADING builds also draw "Loading..." and a progress bar on black while
-// Play Cartridge copies the cartridge; the bar turns red if the boot fails.
+// Play Cartridge copies the cartridge. If the boot fails the whole bar turns
+// red and the text becomes "No cartridge" (load_missing: the Pocket reports no
+// usable GBA cartridge) or "Check cart" (nothing could be read: an empty
+// slot, which the Pocket still reports as a powered cartridge, or bad contacts).
 module gba_playtime_overlay #(parameter bit LOADING=0)(
     input wire clk,reset,
     input wire [23:0] rgb_in,
@@ -75,7 +78,7 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     input wire wall_valid,
     input wire [15:0] wall_hhmm,
     input wire [27:0] session_hhmm,total_hhmm,
-    input wire loading,load_failed, // video clock; used only when LOADING
+    input wire loading,load_failed,load_missing, // video clock; used only when LOADING
     input wire [7:0] load_progress, // 0..255 of the copy
     output wire [23:0] rgb,
     output reg de=0,
@@ -105,6 +108,7 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
             10:glyph=15'b000_010_000_010_000;
             11:glyph=15'b111_100_100_100_111; // C (current session)
             12:glyph=15'b111_010_010_010_010; // T
+            13:glyph=15'b110_101_101_101_101; // N
             14:glyph=15'b001_001_111_101_111; // d
             15:glyph=15'b100_100_111_101_101; // h
             16:glyph=15'b000_000_111_111_101; // m
@@ -116,6 +120,11 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
             22:glyph=15'b000_000_110_101_101; // n
             23:glyph=15'b000_111_101_111_001; // g
             24:glyph=15'b000_000_000_000_010; // .
+            25:glyph=15'b000_000_111_100_111; // c
+            26:glyph=15'b000_000_111_100_100; // r
+            27:glyph=15'b010_111_010_010_011; // t
+            28:glyph=15'b000_111_111_100_111; // e
+            29:glyph=15'b100_101_110_101_101; // k
             default:glyph=15'b000_000_111_000_000; // unavailable clock
         endcase
     endfunction
@@ -133,34 +142,44 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
             end
         end
     endfunction
-    function automatic [4:0] loading_symbol(input integer character);
-        case(character)
-            0:loading_symbol=18;1:loading_symbol=19;2:loading_symbol=20;3:loading_symbol=14;
-            4:loading_symbol=21;5:loading_symbol=22;6:loading_symbol=23;default:loading_symbol=24;
-        endcase
+    // Messages are twelve 5-pixel cells: " Loading... ", "No cartridge" and
+    // " Check cart ". "Loading..." keeps its original position, (95,70).
+    function automatic [4:0] message_symbol(input integer bank,character);
+        string text;
+        begin
+            text=bank==0 ? " Loading... " : bank==1 ? "No cartridge" : " Check cart ";
+            case(text[character])
+                "L":message_symbol=18;"o":message_symbol=19;"a":message_symbol=20;"d":message_symbol=14;
+                "i":message_symbol=21;"n":message_symbol=22;"g":message_symbol=23;".":message_symbol=24;
+                "N":message_symbol=13;"C":message_symbol=11;"c":message_symbol=25;"r":message_symbol=26;
+                "t":message_symbol=27;"e":message_symbol=28;"h":message_symbol=15;"k":message_symbol=29;default:message_symbol=17;
+            endcase
+        end
     endfunction
     // 4096x2 still fills one M10K; release builds keep the 2048-entry ROM.
     (* romstyle="M10K" *) reg [1:0] font_masks[0:(LOADING ? 4095 : 2047)];
     initial begin
         for(integer n=0;n<2048;n=n+1)font_masks[n]=raster_mask(n[10:6],n[5:3],n[2:0]);
+        // Upper half: one 64x8 bitmap per message, addressed {bank,row,column}.
         if(LOADING)for(integer n=0;n<2048;n=n+1)
-            font_masks[2048+n]=n<512 && n%64<50 && n/64<7 ?
-                raster_mask(loading_symbol((n%64)/5),3'((n%64)%5),3'(n/64)) : 2'd0;
+            font_masks[2048+n]=n<1536 && n%64<60 && (n/64)%8<7 ?
+                raster_mask(message_symbol(n/512,(n%64)/5),3'((n%64)%5),3'((n/64)%8)) : 2'd0;
     end
     reg [1:0] pixel_mask=0;
-    reg show_loading=0,loading_failed=0;
+    reg show_loading=0,loading_failed=0,loading_missing=0;
     reg [7:0] progress=0;
-    // "Loading..." is a fixed 50x7 bitmap at (95,70) in the font ROM's upper
-    // half, addressed {row, column}; the playtime text path is untouched.
-    wire in_loading_text=x>=9'd95 && x<9'd145 && y>=9'd70 && y<9'd77;
-    wire [5:0] loading_column=x[5:0]+6'd33; // x-95 mod 64
+    // The message is a fixed 60x7 bitmap at (90,70) in the font ROM's upper
+    // half, addressed {bank, row, column}; the playtime text path is untouched.
+    wire in_loading_text=x>=9'd90 && x<9'd150 && y>=9'd70 && y<9'd77;
+    wire [5:0] loading_column=x[5:0]+6'd38; // x-90 mod 64
+    wire [1:0] message_bank=!loading_failed ? 2'd0 : loading_missing ? 2'd1 : 2'd2;
     wire [2:0] loading_row=y[2:0]+3'd2; // y-70 mod 8
     reg mask_enabled=0;
     reg [23:0] base_rgb=0;
     // ROM and base pixel capture on the same edge. The output mux retains
     // the existing one-clock RGB/control latency without a second stage.
     always @(posedge clk)begin
-        if(LOADING && show_loading)pixel_mask<=font_masks[{3'b100,loading_row,loading_column}];
+        if(LOADING && show_loading)pixel_mask<=font_masks[{1'b1,message_bank,loading_row,loading_column}];
         else pixel_mask<=font_masks[{1'b0,ch,column,row}];
     end
     assign rgb=mask_enabled ? (pixel_mask[1] ? 24'hffffff : pixel_mask[0] ? 24'd0 : base_rgb) : base_rgb;
@@ -181,7 +200,8 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     wire [8:0] bar_x=x-9'd56;
     wire in_bar=y>=9'd82 && y<9'd86 && bar_x<9'd128;
     wire bar_filled=progress!=0 && bar_x[6:0]<=progress[7:1];
-    wire [23:0] loading_rgb=!in_bar ? 24'd0 : !bar_filled ? 24'h404040 : loading_failed ? 24'hff3030 : 24'hffffff;
+    // A failed boot fills the whole bar red, so a failure at 0% is visible.
+    wire [23:0] loading_rgb=!in_bar ? 24'd0 : loading_failed ? 24'hff3030 : !bar_filled ? 24'h404040 : 24'hffffff;
     wire in_area=x>=origin_x && x<origin_x+text_width && y>=origin_y && y<origin_y+9'd24;
     wire [4:0] local_y=5'(y-origin_y);
     wire [1:0] line_number=local_y[4:3];
@@ -254,6 +274,7 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
                 second_line<=show[0] && show[1] ? 2'd1 : 2'd2;
                 clock_valid<=wall_valid;wall<=wall_hhmm;session<=session_hhmm;total<=total_hhmm;
                 show_loading<=LOADING && loading;loading_failed<=LOADING && load_failed;
+                loading_missing<=LOADING && load_missing;
                 progress<=LOADING ? load_progress : 8'd0;
             end
         end

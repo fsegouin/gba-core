@@ -8,7 +8,7 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
     reg wall_valid=1;
     reg [15:0] wall_hhmm=16'h1234;
     reg [27:0] session_hhmm=28'h0000102,total_hhmm=28'h1230345;
-    reg loading=0,load_failed=0;
+    reg loading=0,load_failed=0,load_missing=0;
     reg [7:0] load_progress=0;
     wire [23:0] rgb;
     wire de,skip,hs,vs;
@@ -42,6 +42,7 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
             10:glyph=15'b000_010_000_010_000;
             11:glyph=15'b111_100_100_100_111; // C (current session)
             12:glyph=15'b111_010_010_010_010; // T
+            13:glyph=15'b110_101_101_101_101; // N
             14:glyph=15'b001_001_111_101_111;
             15:glyph=15'b100_100_111_101_101;
             16:glyph=15'b000_000_111_111_101;
@@ -53,6 +54,11 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
             22:glyph=15'b000_000_110_101_101; // n
             23:glyph=15'b000_111_101_111_001; // g
             24:glyph=15'b000_000_000_000_010; // .
+            25:glyph=15'b000_000_111_100_111; // c
+            26:glyph=15'b000_000_111_100_100; // r
+            27:glyph=15'b010_111_010_010_011; // t
+            28:glyph=15'b000_111_111_100_111; // e
+            29:glyph=15'b100_101_110_101_101; // k
             default:glyph=15'b000_000_111_000_000; // unavailable clock
         endcase
     endfunction
@@ -107,22 +113,27 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
         end
     endfunction
     // Loading oracle: black field, "Loading..." at (95,70), and a 128-pixel
-    // bar at x 56..183, y 82..85 filled through progress/2.
-    function automatic [23:0] loading_pixel(input integer x,y,progress,failed);
+    // bar at x 56..183, y 82..85 filled through progress/2. A failed boot fills
+    // the whole bar red and shows "No cartridge" (missing) or "Check cart",
+    // each 60 pixels wide at (90,70).
+    function automatic [23:0] loading_pixel(input integer x,y,progress,failed,missing);
         string text_line;
         integer lx,ly,c,px,py,symbol;
         reg [14:0] bitmap;
         reg ink,edge_pixel;
         begin
-            text_line="Loading...";ink=0;edge_pixel=0;loading_pixel=0;
+            text_line=!failed ? " Loading... " : missing ? "No cartridge" : " Check cart ";
+            ink=0;edge_pixel=0;loading_pixel=0;
             if(y>=82 && y<86 && x>=56 && x<184)
-                loading_pixel=(progress!=0 && x-56<=progress/2) ? (failed ? 24'hff3030 : 24'hffffff) : 24'h404040;
-            lx=x-95;ly=y-70;
-            if(lx>=0 && lx<50 && ly>=0 && ly<7)begin
+                loading_pixel=failed ? 24'hff3030 : (progress!=0 && x-56<=progress/2) ? 24'hffffff : 24'h404040;
+            lx=x-90;ly=y-70;
+            if(lx>=0 && lx<60 && ly>=0 && ly<7)begin
                 c=lx/5;px=lx%5;py=ly;
                 case(text_line[c])
                     "L":symbol=18;"o":symbol=19;"a":symbol=20;"d":symbol=14;
-                    "i":symbol=21;"n":symbol=22;"g":symbol=23;default:symbol=24;
+                    "i":symbol=21;"n":symbol=22;"g":symbol=23;".":symbol=24;
+                    "N":symbol=13;"C":symbol=11;"c":symbol=25;"r":symbol=26;"t":symbol=27;"e":symbol=28;"h":symbol=15;"k":symbol=29;
+                    default:symbol=17;
                 endcase
                 bitmap=glyph(5'(symbol));
                 for(integer gy=0;gy<5;gy=gy+1)
@@ -174,8 +185,8 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
         if(preview_file)begin $fclose(preview_file);preview_file=0;end
         frame_count=frame_count+1;
     endtask
-    task loading_frame(input integer progress,failed,flags);
-        show=3'(flags);corner=0;loading=1;load_progress=8'(progress);load_failed=1'(failed);
+    task loading_frame(input integer progress,failed,flags,missing=0);
+        show=3'(flags);corner=0;loading=1;load_progress=8'(progress);load_failed=1'(failed);load_missing=1'(missing);
         expected=rgb_in;vs_in=1;tick();vs_in=0;tick();
         if(progress==128 && !failed && $value$plusargs("loading_ppm=%s",preview_path))begin
             preview_file=$fopen(preview_path,"wb");
@@ -185,23 +196,25 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
         for(integer yy=0;yy<160;yy=yy+1)begin
             expected=rgb_in;hs_in=1;tick();hs_in=0;tick();
             for(integer xx=0;xx<240;xx=xx+1)begin
-                de_in=1;expected=loading_pixel(xx,yy,progress,failed);
+                de_in=1;expected=loading_pixel(xx,yy,progress,failed,missing);
                 if((xx+yy)%7==0)begin skip_in=1;tick();tick();skip_in=0;end
                 tick();
                 if(preview_file)$fwrite(preview_file,"%c%c%c",rgb[23:16],rgb[15:8],rgb[7:0]);
                 // Progress and failure must stay frozen until VS.
-                if(xx==120 && yy==80)begin load_progress=~load_progress;load_failed=!load_failed;loading=0;end
+                if(xx==120 && yy==80)begin load_progress=~load_progress;load_failed=!load_failed;load_missing=!load_missing;loading=0;end
             end
             expected=rgb_in;de_in=0;tick();tick();
         end
         if(preview_file)begin $fclose(preview_file);preview_file=0;end
-        loading=0;load_failed=0;frame_count=frame_count+1;
+        loading=0;load_failed=0;load_missing=0;frame_count=frame_count+1;
     endtask
     initial begin
         repeat(2)tick();reset=0;tick();
         if(LOADING)begin
             loading_frame(0,0,0);loading_frame(1,0,7);loading_frame(128,0,0);
             loading_frame(255,0,3);loading_frame(77,1,0);
+            // Empty slot: a failure at 0% must still be visible.
+            loading_frame(0,1,0,1);loading_frame(0,1,5,0);loading_frame(200,1,0,1);
         end
         for(integer valid=0;valid<2;valid=valid+1)
             for(integer pos=0;pos<6;pos=pos+1)
