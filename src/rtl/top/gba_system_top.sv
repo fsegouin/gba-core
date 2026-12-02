@@ -765,6 +765,29 @@ module gba_system_top #(
         end
     endgenerate
 
+    // Affine state the PPU draws with. During fast-forward each scanout line
+    // takes the state its own guest line had (gba_ff_raster_replay).
+    wire [27:0] draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y;
+    wire [15:0] draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc;
+`ifdef GBK_FAST_FORWARD
+    generate if(FAST_CPU && NATIVE_TIMING) begin : ff_raster_replay
+        gba_ff_raster_replay replay(.cpu_clk(execution_clk),.cpu_reset(reset_exec),
+            .guest_line(guest_display_position[16:9]),
+            .accelerated(fast_forward===1'b1 || fast_forward_realign===1'b1),
+            .bg2x_in(ppu_bg2x),.bg2y_in(ppu_bg2y),.bg3x_in(ppu_bg3x),.bg3y_in(ppu_bg3y),
+            .bg2pa_in(ppu_bg2pa),.bg2pc_in(ppu_bg2pc),.bg3pa_in(ppu_bg3pa),.bg3pc_in(ppu_bg3pc),
+            .video_clk(clk),.video_reset(reset_video),.host_position(host_display_position),
+            .bg2x(draw_bg2x),.bg2y(draw_bg2y),.bg3x(draw_bg3x),.bg3y(draw_bg3y),
+            .bg2pa(draw_bg2pa),.bg2pc(draw_bg2pc),.bg3pa(draw_bg3pa),.bg3pc(draw_bg3pc));
+    end else begin : ff_raster_live
+        assign {draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y}={ppu_bg2x,ppu_bg2y,ppu_bg3x,ppu_bg3y};
+        assign {draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc}={ppu_bg2pa,ppu_bg2pc,ppu_bg3pa,ppu_bg3pc};
+    end endgenerate
+`else
+    assign {draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y}={ppu_bg2x,ppu_bg2y,ppu_bg3x,ppu_bg3y};
+    assign {draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc}={ppu_bg2pa,ppu_bg2pc,ppu_bg3pa,ppu_bg3pc};
+`endif
+
     // The PPU's timing and RGB/sync outputs are the Pocket video stream, so
     // they must remain synchronous to the declared video clock.  Keep the
     // faster clock on the VRAM scheduler, but run the PPU itself at the
@@ -809,10 +832,10 @@ module gba_system_top #(
         .bg1cnt(ppu_bg1cnt), .bg1hofs(ppu_bg1hofs), .bg1vofs(ppu_bg1vofs),
         .bg2cnt(ppu_bg2cnt), .bg2hofs(ppu_bg2hofs), .bg2vofs(ppu_bg2vofs),
         .bg3cnt(ppu_bg3cnt), .bg3hofs(ppu_bg3hofs), .bg3vofs(ppu_bg3vofs),
-        .bg3pa(ppu_bg3pa), .bg3pb(ppu_bg3pb), .bg3pc(ppu_bg3pc),
-        .bg3pd(ppu_bg3pd), .bg3refx(ppu_bg3x), .bg3refy(ppu_bg3y),
-        .bg2pa(ppu_bg2pa),.bg2pb(ppu_bg2pb),.bg2pc(ppu_bg2pc),.bg2pd(ppu_bg2pd),
-        .bg2refx(ppu_bg2x),.bg2refy(ppu_bg2y),
+        .bg3pa(draw_bg3pa), .bg3pb(ppu_bg3pb), .bg3pc(draw_bg3pc),
+        .bg3pd(ppu_bg3pd), .bg3refx(draw_bg3x), .bg3refy(draw_bg3y),
+        .bg2pa(draw_bg2pa),.bg2pb(ppu_bg2pb),.bg2pc(draw_bg2pc),.bg2pd(ppu_bg2pd),
+        .bg2refx(draw_bg2x),.bg2refy(draw_bg2y),
         .win0h(ppu_win0h), .win1h(ppu_win1h),
         .win0v(ppu_win0v), .win1v(ppu_win1v),
         .winin(ppu_winin), .winout(ppu_winout),

@@ -774,6 +774,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_ewram_cached_ps
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/bus/gba_bus.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/ppu/gba_ppu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/ppu/gba_apf_video_out.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/ppu/gba_ff_raster_replay.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/ppu/gba_obj_row_cache.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_oam_ram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_runtime_log.sv
