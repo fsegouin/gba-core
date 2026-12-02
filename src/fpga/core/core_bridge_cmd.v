@@ -73,6 +73,7 @@ input   wire    [31:0]  savestate_size,
 input   wire    [31:0]  savestate_maxloadsize,
 
 output  reg             osnotify_inmenu,
+output  reg             osnotify_docked,
 `ifdef GBK_GAMEPAK_HEADER_TRIAL
 output  reg             osnotify_cart_selected,osnotify_cart_power,
 output  reg     [7:0]   osnotify_cart_adapter,
@@ -245,6 +246,7 @@ initial begin
     savestate_start <= 0;
     savestate_load <= 0;
     osnotify_inmenu <= 0;
+    osnotify_docked <= 0;
 `ifdef GBK_GAMEPAK_HEADER_TRIAL
     osnotify_cart_selected <= 0;
     osnotify_cart_power <= 0;
@@ -538,6 +540,11 @@ always @(posedge clk) begin
         16'h00B0: begin
             // OS Notify: Menu State
             osnotify_inmenu <= host_20[0];
+            hstate <= ST_DONE_OK;
+        end
+        16'h00B2: begin
+            // OS Notify: Dock State (bit 0 set while docked)
+            osnotify_docked <= host_20[0];
             hstate <= ST_DONE_OK;
         end
 `ifdef GBK_GAMEPAK_HEADER_TRIAL

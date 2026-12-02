@@ -1302,6 +1302,8 @@ always @(*) begin
 `endif
         if(bridge_addr==32'h1000001C) bridge_rd_data <= gba_soft_colors_rdata;
         else
+        if(bridge_addr==32'h1000002C || bridge_addr==32'h10000030) bridge_rd_data <= gba_aspect_rdata;
+        else
 `ifdef GBK_FAST_FORWARD
         if(bridge_addr==32'h10000010 || bridge_addr==32'h10000014 || bridge_addr==32'h10000018 ||
             bridge_addr==32'h10000028) bridge_rd_data <= gba_fast_forward_rdata;
@@ -1600,6 +1602,7 @@ assign gba_log_data = 0;
 `endif
     
     wire            osnotify_inmenu;
+    wire            osnotify_docked;
 
 // bridge target commands
 // synchronous to clk_74a
@@ -1764,6 +1767,7 @@ core_bridge_cmd #(.BOOT_DIAGNOSTIC(GBA_BOOT_DIAGNOSTIC),.BOOT_DIAGNOSTIC_POLLS(G
     .savestate_load_err     ( savestate_load_err ),
 
     .osnotify_inmenu        ( osnotify_inmenu ),
+    .osnotify_docked        ( osnotify_docked ),
 `ifdef GBK_GAMEPAK_HEADER_TRIAL
     .osnotify_cart_selected ( cart_trial_selected ),
     .osnotify_cart_power    ( cart_trial_power ),
@@ -2309,12 +2313,23 @@ gba_soft_colors soft_colors(
     .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),
     .bridge_rdata(gba_soft_colors_rdata),.frame_start(gba_apf_vs),
     .rgb_in(gba_video_rgb_raw),.rgb_out(gba_video_rgb_filtered));
+wire [31:0] gba_aspect_rdata;
+wire [2:0] gba_aspect_slot;
+wire gba_aspect_crop;
+gba_aspect_setting aspect_setting(
+    .host_clk(clk_74a),.video_clk(clk_core_12288),.video_reset(core_video_reset),
+    .bridge_wr(bridge_wr),.bridge_rd(bridge_rd),.bridge_endian_little(bridge_endian_little),
+    .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),
+    .bridge_rdata(gba_aspect_rdata),.docked(osnotify_docked),
+    .slot(gba_aspect_slot));
 gba_apf_video_out video_output (
     .clk(clk_core_12288), .reset(core_video_reset),
     .rgb_in(gba_video_rgb_filtered),
     .de_in(gba_video_de), .skip_in(gba_video_skip),
     .hs_region(gba_video_hs), .vs_region(gba_video_vs),
-    .rgb(gba_apf_rgb), .de(gba_apf_de), .skip(gba_apf_skip), .hs(gba_apf_hs), .vs(gba_apf_vs)
+    .slot_request(gba_aspect_slot),
+    .rgb(gba_apf_rgb), .de(gba_apf_de), .skip(gba_apf_skip), .hs(gba_apf_hs), .vs(gba_apf_vs),
+    .crop(gba_aspect_crop)
 );
 wire gba_guest_stopped;
 `ifdef GBK_RTC_PERSISTENCE
@@ -2403,7 +2418,7 @@ gba_playtime_overlay #(
     .loading(1'b0),.load_failed(1'b0),.load_missing(1'b0),.load_progress(8'd0),
 `endif
     .rgb_in(gba_apf_rgb),.de_in(gba_apf_de),.skip_in(gba_apf_skip),.hs_in(gba_apf_hs),.vs_in(gba_apf_vs),
-    .show(gba_overlay_show),.corner(gba_overlay_corner),.wall_valid(gba_overlay_wall_valid),
+    .short_frame(gba_aspect_crop),.show(gba_overlay_show),.corner(gba_overlay_corner),.wall_valid(gba_overlay_wall_valid),
     .wall_hhmm(gba_overlay_wall),.session_hhmm(gba_overlay_session),.total_hhmm(gba_overlay_total),
     .rgb(video_rgb),.de(video_de),.skip(video_skip),.hs(video_hs),.vs(video_vs));
 `else

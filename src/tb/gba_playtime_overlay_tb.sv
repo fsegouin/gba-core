@@ -3,7 +3,7 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
     reg clk=0,reset=1;
     always #5 clk=~clk;
     reg [23:0] rgb_in=24'h28486c;
-    reg de_in=0,skip_in=0,hs_in=0,vs_in=0;
+    reg de_in=0,skip_in=0,hs_in=0,vs_in=0,short_frame=0;
     reg [2:0] show=0,corner=0;
     reg wall_valid=1;
     reg [15:0] wall_hhmm=16'h1234;

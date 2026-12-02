@@ -73,6 +73,7 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     input wire clk,reset,
     input wire [23:0] rgb_in,
     input wire de_in,skip_in,hs_in,vs_in,
+    input wire short_frame, // 136 active lines (zoom aspect) instead of 160
     input wire [2:0] show, // wall / session / total, all off by default upstream
     input wire [2:0] corner, // 0..3: legacy corners; 4: top centre; 5: bottom centre
     input wire wall_valid,
@@ -195,7 +196,8 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     wire [4:0] text_chars=source_line==0 ? 5 : has_days ? 10+day_digits : 8;
     wire [8:0] text_width={4'd0,text_chars}*9'd5;
     wire [8:0] origin_x=centred ? (9'd240-text_width)/2 : position[0] ? 9'd238-text_width : 9'd2;
-    wire [8:0] origin_y=bottom ? 9'd158-{4'd0,line_count,3'd0} : 9'd2;
+    // short_frame: the 240x136 zoom slot drops 24 lines, so the bottom moves up.
+    wire [8:0] origin_y=bottom ? (short_frame ? 9'd134 : 9'd158)-{4'd0,line_count,3'd0} : 9'd2;
     // A 128-pixel bar under the text: x 56..183, y 82..85.
     wire [8:0] bar_x=x-9'd56;
     wire in_bar=y>=9'd82 && y<9'd86 && bar_x<9'd128;

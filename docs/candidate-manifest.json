@@ -93,7 +93,7 @@
     },
     {
       "path": "src/fpga/core/core_bridge_cmd.v",
-      "sha256": "d59e0811c2154ee215dceb9a9e4e918ce28438ac0a7392bf2abba22c1462ad35",
+      "sha256": "446db2f7bcbf64a288b5b3cc1e49c798e1c0923dfa3db54b98da8d29c2792c3f",
       "kind": "qualified-source"
     },
     {
@@ -103,7 +103,7 @@
     },
     {
       "path": "src/fpga/core/core_top.v",
-      "sha256": "56d50853595c5baffeb82bef658c4ce3b06f9d845438251cc74846d371683c89",
+      "sha256": "7e26046f62434caa8195d73db47472aa1081f78b7c52356227eaaef290513044",
       "kind": "qualified-source"
     },
     {
@@ -433,7 +433,7 @@
     },
     {
       "path": "src/rtl/overlay/gba_playtime_format.sv",
-      "sha256": "7e3fbafbb9358c210110280b6e70bc90d7fa39f378abb821a2734a8df0292c0c",
+      "sha256": "4c0030325c2b506e61de7454aaf1f2d9e8dfc90dc86fe4b68058f5d6c4294c52",
       "kind": "qualified-source"
     },
     {
@@ -453,7 +453,7 @@
     },
     {
       "path": "src/rtl/ppu/gba_apf_video_out.sv",
-      "sha256": "e8b4c19a28103303a5817c00b42c5dc10a23b4be243964c55cf64f77befe8d6d",
+      "sha256": "0dc9342f3f6b2e35d679868aa46708cc51123aba6efa646e9f1623ab908a5e6a",
       "kind": "qualified-source"
     },
     {
@@ -758,7 +758,7 @@
     },
     {
       "path": "src/tb/gba_playtime_overlay_tb.sv",
-      "sha256": "2e1b964a43c3d7d20bcc7285c019204b5b0914d27274be736c182d6a270c3ab0",
+      "sha256": "ea161446f8bb11b5b2fa51a955bdfd687edc99b3688e9fa72d9ebadc4fb82132",
       "kind": "simulation-source"
     },
     {
