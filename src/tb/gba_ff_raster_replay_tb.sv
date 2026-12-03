@@ -40,12 +40,10 @@ module gba_ff_raster_replay_tb;
     end
 
     wire [27:0] o2x,o2y,o3x,o3y; wire [15:0] o2pa,o2pc,o3pa,o3pc;
-    gba_ff_raster_replay dut(.cpu_clk,.cpu_reset(reset),.guest_line,.accelerated,
-        .bg2x_in(bg2x),.bg2y_in(bg2y),.bg3x_in(bg3x),.bg3y_in(bg3y),
-        .bg2pa_in(bg2pa),.bg2pc_in(bg2pc),.bg3pa_in(bg3pa),.bg3pc_in(bg3pc),
+    gba_ff_raster_replay #(.WIDTH(176)) dut(.cpu_clk,.cpu_reset(reset),.guest_line,.accelerated,
+        .live({bg2x,bg2y,bg3x,bg3y,bg2pa,bg2pc,bg3pa,bg3pc}),
         .video_clk,.video_reset(reset),.host_position({y,x}),
-        .bg2x(o2x),.bg2y(o2y),.bg3x(o3x),.bg3y(o3y),
-        .bg2pa(o2pa),.bg2pc(o2pc),.bg3pa(o3pa),.bg3pc(o3pc));
+        .drawn({o2x,o2y,o3x,o3y,o2pa,o2pc,o3pa,o3pc}));
 
     // Check visible pixels: every output field belongs to line y, one frame.
     integer errors=0,checked=0,live_errors=0,live_wrong=0;

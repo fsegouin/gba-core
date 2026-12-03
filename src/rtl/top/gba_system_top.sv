@@ -765,27 +765,58 @@ module gba_system_top #(
         end
     endgenerate
 
-    // Affine state the PPU draws with. During fast-forward each scanout line
-    // takes the state its own guest line had (gba_ff_raster_replay).
-    wire [27:0] draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y;
-    wire [15:0] draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc;
+    // Display registers the PPU draws with. During fast-forward each scanout
+    // line takes the values its own guest line had (gba_ff_raster_replay).
+    wire [15:0] draw_dispcnt;
+    wire [15:0] draw_mosaic;
+    wire [15:0] draw_bg0cnt;
+    wire [15:0] draw_bg1cnt;
+    wire [15:0] draw_bg2cnt;
+    wire [15:0] draw_bg3cnt;
+    wire [8:0] draw_bg0hofs;
+    wire [8:0] draw_bg0vofs;
+    wire [8:0] draw_bg1hofs;
+    wire [8:0] draw_bg1vofs;
+    wire [8:0] draw_bg2hofs;
+    wire [8:0] draw_bg2vofs;
+    wire [8:0] draw_bg3hofs;
+    wire [8:0] draw_bg3vofs;
+    wire [15:0] draw_win0h;
+    wire [15:0] draw_win1h;
+    wire [15:0] draw_win0v;
+    wire [15:0] draw_win1v;
+    wire [15:0] draw_winin;
+    wire [15:0] draw_winout;
+    wire [15:0] draw_bldcnt;
+    wire [15:0] draw_bldalpha;
+    wire [15:0] draw_bldy;
+    wire [27:0] draw_bg2x;
+    wire [27:0] draw_bg2y;
+    wire [27:0] draw_bg3x;
+    wire [27:0] draw_bg3y;
+    wire [15:0] draw_bg2pa;
+    wire [15:0] draw_bg2pc;
+    wire [15:0] draw_bg3pa;
+    wire [15:0] draw_bg3pc;
+    localparam integer DRAW_WIDTH=488;
+    wire [DRAW_WIDTH-1:0] draw_live={ppu_dispcnt,ppu_mosaic,ppu_bg0cnt,ppu_bg1cnt,ppu_bg2cnt,ppu_bg3cnt,ppu_bg0hofs,ppu_bg0vofs,ppu_bg1hofs,ppu_bg1vofs,ppu_bg2hofs,ppu_bg2vofs,ppu_bg3hofs,ppu_bg3vofs,ppu_win0h,ppu_win1h,ppu_win0v,ppu_win1v,ppu_winin,ppu_winout,ppu_bldcnt,ppu_bldalpha,ppu_bldy,ppu_bg2x,ppu_bg2y,ppu_bg3x,ppu_bg3y,ppu_bg2pa,ppu_bg2pc,ppu_bg3pa,ppu_bg3pc};
+    wire [DRAW_WIDTH-1:0] draw_state;
+    // The VRAM scheduler routes by the live BG mode, so the PPU keeps it too.
+    wire [15:0] draw_dispcnt_replayed;
+    assign draw_dispcnt={draw_dispcnt_replayed[15:3],ppu_dispcnt[2:0]};
+    assign {draw_dispcnt_replayed,draw_mosaic,draw_bg0cnt,draw_bg1cnt,draw_bg2cnt,draw_bg3cnt,draw_bg0hofs,draw_bg0vofs,draw_bg1hofs,draw_bg1vofs,draw_bg2hofs,draw_bg2vofs,draw_bg3hofs,draw_bg3vofs,draw_win0h,draw_win1h,draw_win0v,draw_win1v,draw_winin,draw_winout,draw_bldcnt,draw_bldalpha,draw_bldy,draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y,draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc}=draw_state;
 `ifdef GBK_FAST_FORWARD
     generate if(FAST_CPU && NATIVE_TIMING) begin : ff_raster_replay
-        gba_ff_raster_replay replay(.cpu_clk(execution_clk),.cpu_reset(reset_exec),
+        gba_ff_raster_replay #(.WIDTH(DRAW_WIDTH)) replay(.cpu_clk(execution_clk),.cpu_reset(reset_exec),
             .guest_line(guest_display_position[16:9]),
             .accelerated(fast_forward===1'b1 || fast_forward_realign===1'b1),
-            .bg2x_in(ppu_bg2x),.bg2y_in(ppu_bg2y),.bg3x_in(ppu_bg3x),.bg3y_in(ppu_bg3y),
-            .bg2pa_in(ppu_bg2pa),.bg2pc_in(ppu_bg2pc),.bg3pa_in(ppu_bg3pa),.bg3pc_in(ppu_bg3pc),
-            .video_clk(clk),.video_reset(reset_video),.host_position(host_display_position),
-            .bg2x(draw_bg2x),.bg2y(draw_bg2y),.bg3x(draw_bg3x),.bg3y(draw_bg3y),
-            .bg2pa(draw_bg2pa),.bg2pc(draw_bg2pc),.bg3pa(draw_bg3pa),.bg3pc(draw_bg3pc));
+            .live(draw_live),.video_clk(clk),.video_reset(reset_video),
+            .host_position(host_display_position),.drawn(draw_state));
     end else begin : ff_raster_live
-        assign {draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y}={ppu_bg2x,ppu_bg2y,ppu_bg3x,ppu_bg3y};
-        assign {draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc}={ppu_bg2pa,ppu_bg2pc,ppu_bg3pa,ppu_bg3pc};
+        assign draw_state=draw_live;
     end endgenerate
 `else
-    assign {draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y}={ppu_bg2x,ppu_bg2y,ppu_bg3x,ppu_bg3y};
-    assign {draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc}={ppu_bg2pa,ppu_bg2pc,ppu_bg3pa,ppu_bg3pc};
+    assign draw_state=draw_live;
 `endif
 
     // The PPU's timing and RGB/sync outputs are the Pocket video stream, so
@@ -816,7 +847,7 @@ module gba_system_top #(
         .bg_map_read_data(ppu_bg_map_rdata),
         .bg_tile_read_addr(ppu_bg_tile_read_addr),
         .bg_tile_read_data(ppu_bg_tile_rdata),
-        .bg0cnt(ppu_bg0cnt), .bg0hofs(ppu_bg0hofs), .bg0vofs(ppu_bg0vofs),
+        .bg0cnt(draw_bg0cnt), .bg0hofs(draw_bg0hofs), .bg0vofs(draw_bg0vofs),
         .bg1_map_read_addr(ppu_bg1_map_read_addr),
         .bg1_map_read_data(ppu_bg1_map_rdata),
         .bg1_tile_read_addr(ppu_bg1_tile_read_addr),
@@ -829,17 +860,17 @@ module gba_system_top #(
         .bg3_map_read_data(ppu_bg3_map_rdata),
         .bg3_tile_read_addr(ppu_bg3_tile_read_addr),
         .bg3_tile_read_data(ppu_bg3_tile_rdata),
-        .bg1cnt(ppu_bg1cnt), .bg1hofs(ppu_bg1hofs), .bg1vofs(ppu_bg1vofs),
-        .bg2cnt(ppu_bg2cnt), .bg2hofs(ppu_bg2hofs), .bg2vofs(ppu_bg2vofs),
-        .bg3cnt(ppu_bg3cnt), .bg3hofs(ppu_bg3hofs), .bg3vofs(ppu_bg3vofs),
+        .bg1cnt(draw_bg1cnt), .bg1hofs(draw_bg1hofs), .bg1vofs(draw_bg1vofs),
+        .bg2cnt(draw_bg2cnt), .bg2hofs(draw_bg2hofs), .bg2vofs(draw_bg2vofs),
+        .bg3cnt(draw_bg3cnt), .bg3hofs(draw_bg3hofs), .bg3vofs(draw_bg3vofs),
         .bg3pa(draw_bg3pa), .bg3pb(ppu_bg3pb), .bg3pc(draw_bg3pc),
         .bg3pd(ppu_bg3pd), .bg3refx(draw_bg3x), .bg3refy(draw_bg3y),
         .bg2pa(draw_bg2pa),.bg2pb(ppu_bg2pb),.bg2pc(draw_bg2pc),.bg2pd(ppu_bg2pd),
         .bg2refx(draw_bg2x),.bg2refy(draw_bg2y),
-        .win0h(ppu_win0h), .win1h(ppu_win1h),
-        .win0v(ppu_win0v), .win1v(ppu_win1v),
-        .winin(ppu_winin), .winout(ppu_winout),
-        .bldcnt(ppu_bldcnt),.bldalpha(ppu_bldalpha),.bldy(ppu_bldy),
+        .win0h(draw_win0h), .win1h(draw_win1h),
+        .win0v(draw_win0v), .win1v(draw_win1v),
+        .winin(draw_winin), .winout(draw_winout),
+        .bldcnt(draw_bldcnt),.bldalpha(draw_bldalpha),.bldy(draw_bldy),
         .second_palette_read_addr(ppu_second_palette_read_addr),.second_palette_read_data(ppu_second_palette_rdata),
         .obj_tile_read_addr(ppu_obj_tile_read_addr),
         .obj_tile_read_data(ppu_obj_tile_rdata),
@@ -849,7 +880,7 @@ module gba_system_top #(
         .obj_window_extra_read_data(ppu_obj_window_extra_read_data),
         .oam_data_flat(ppu_oam_data_flat),
         .oam_read_addr(ppu_oam_read_addr),.oam_read_data(ppu_oam_read_data),
-        .dispcnt(ppu_dispcnt),.mosaic(ppu_mosaic),
+        .dispcnt(draw_dispcnt),.mosaic(draw_mosaic),
         .palette_read_addr(ppu_palette_read_addr),
         .palette_read_data(ppu_palette_rdata),
         .bg_palette_read_addr(ppu_bg_palette_read_addr),
