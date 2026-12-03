@@ -1,7 +1,7 @@
 # GBA by BitBird
 
 A Game Boy Advance compatible openFPGA core for Analogue Pocket. Version
-**0.3.1**, package identity **BitBird.GBA**, logo **EZ**.
+**0.4.0**, package identity **BitBird.GBA**, logo **EZ**.
 
 ## Features
 
@@ -10,10 +10,13 @@ A Game Boy Advance compatible openFPGA core for Analogue Pocket. Version
   See [playing cartridges](docs/installation.md#playing-cartridges).
 - Game saving and RTC persistence.
 - Pocket Memories/save states and sleep/wake, supported in reported tests.
-- Hold-X or menu-controlled fast-forward: 1.5x, 2x and workload-dependent Max.
-- Persistent fast-forward enable, speed and optional mute settings.
+- Fast-forward on X: hold, toggle or always on; 1.5x, 2x and workload-dependent Max.
+- Persistent fast-forward mode, speed and optional mute settings.
+- Turbo button: hold Y to repeat A or B, 15 presses a second.
 - Optional clock, session-time and total-playtime overlays with six positions;
   playtime uses days/hours/minutes, hiding days below 24 hours.
+- Separate docked and handheld picture shapes: native 3:2, wider or taller
+  stretches, or a 16:9 zoom that fills a TV.
 - Pocket LCD/CRT display modes for the native 240x160, 3:2 picture.
 - Optional Soft Colors: a mild, persistent desaturation in the core menu.
 
@@ -28,14 +31,17 @@ when available. GitHub's generic source ZIP is for development. Supply your own
 16 KiB GBA BIOS and uncompressed games; neither is included.
 Follow [installation and controls](docs/installation.md).
 
-Hold X for fast-forward or use the core-menu checkbox. Speed and optional mute
-have separate persistent settings. Keep ordinary game saves and card backups.
+Hold X for fast-forward, or set it to Toggle or Always on in the core menu.
+Speed and optional mute have separate persistent settings. Turbo (Y) repeats A
+or B. Both buttons can be moved in the Pocket's Controls menu. Docked aspect
+and Handheld aspect set the picture shape for the TV and the Pocket's screen
+(with Display Mode off). Keep ordinary game saves and card backups.
 
 ## Building
 
 Use Python 3.10+ and Quartus Prime Lite 18.1 with Cyclone V support.
 The [build guide](docs/build.md) covers isolated builds and timing checks.
-The 0.3.1 full-feature build passed fitted timing and all 27 physical audits.
+The 0.4.0 full-feature build passed fitted timing and all 27 physical audits.
 See [validation](docs/build-validation.md) for build and playtest scope.
 
 `python scripts/package-release.py --output build/package-01 --repository-url https://github.com/kewalker/gba-core`

@@ -37,8 +37,13 @@
           },
           {
             "id": 6,
-            "name": "Hold fast-forward",
+            "name": "Fast-forward",
             "key": "pad_btn_x"
+          },
+          {
+            "id": 7,
+            "name": "Turbo",
+            "key": "pad_btn_y"
           }
         ]
       }

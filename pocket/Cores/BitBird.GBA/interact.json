@@ -5,13 +5,25 @@
       {
         "id": 260,
         "name": "Fast-forward",
-        "type": "check",
+        "type": "list",
         "enabled": true,
         "persist": true,
         "defaultval": 0,
-        "value": 1,
-        "value_off": 0,
-        "address": "0x10000010"
+        "address": "0x10000010",
+        "options": [
+          {
+            "name": "Hold",
+            "value": 0
+          },
+          {
+            "name": "Always on",
+            "value": 1
+          },
+          {
+            "name": "Toggle",
+            "value": 2
+          }
+        ]
       },
       {
         "id": 261,
@@ -46,6 +58,79 @@
         "value": 1,
         "value_off": 0,
         "address": "0x10000018"
+      },
+      {
+        "id": 264,
+        "name": "Turbo button",
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "defaultval": 0,
+        "address": "0x10000028",
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "A",
+            "value": 1
+          },
+          {
+            "name": "B",
+            "value": 2
+          }
+        ]
+      },
+      {
+        "id": 265,
+        "name": "Docked aspect",
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "defaultval": 0,
+        "address": "0x1000002C",
+        "options": [
+          {
+            "name": "Native 3:2",
+            "value": 0
+          },
+          {
+            "name": "Wide 5:3",
+            "value": 1
+          },
+          {
+            "name": "Stretch 16:9",
+            "value": 2
+          },
+          {
+            "name": "Zoom 16:9",
+            "value": 3
+          }
+        ]
+      },
+      {
+        "id": 267,
+        "name": "Handheld aspect",
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "defaultval": 0,
+        "address": "0x10000030",
+        "options": [
+          {
+            "name": "Native 3:2",
+            "value": 0
+          },
+          {
+            "name": "4:3",
+            "value": 1
+          },
+          {
+            "name": "Fill",
+            "value": 2
+          }
+        ]
       },
       {
         "id": 263,

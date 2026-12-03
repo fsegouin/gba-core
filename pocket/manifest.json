@@ -5,11 +5,11 @@
   },
   {
     "path": "Cores/BitBird.GBA/bitstream.rbf_r",
-    "sha256": "232a5db0bae97ca369c9893476d5aa4a5f8bb81692d017daadb46793086dcf8b"
+    "sha256": "56ba7ed69900b4d822be6e009720941037b94a8fc60ef7e693011bebd3f57c46"
   },
   {
     "path": "Cores/BitBird.GBA/core.json",
-    "sha256": "761645143826347e918e661fdcc6b48cbb31ecda38ee6f5d5f25dca04c5167e6"
+    "sha256": "1fa222919b2665775ec263bf8f4b7e6e0a6fc7c5b4e302c1c0d6d0a48406c501"
   },
   {
     "path": "Cores/BitBird.GBA/data.json",
@@ -21,15 +21,15 @@
   },
   {
     "path": "Cores/BitBird.GBA/info.txt",
-    "sha256": "e538bac274122e34ae406ba57f652a0eb274cf39aa4031f2f84118d5d5fc9bbd"
+    "sha256": "5e0fe07242b7faeea2468892d20902f14ba2c87bf0bd483936012225c7914f0d"
   },
   {
     "path": "Cores/BitBird.GBA/input.json",
-    "sha256": "e0c5db45e264d3e5e035fe1380a0ef788e1ec562e5cbe869576899977ac2fbd4"
+    "sha256": "115880b47c64e33187f7d63433ec994c9e6bdde929a1a043b854a54066ca0164"
   },
   {
     "path": "Cores/BitBird.GBA/interact.json",
-    "sha256": "c1f4926dca969c1579730bbab101d022b397346266aa27b7badf145ef643c49a"
+    "sha256": "520c4ea0b5c456392775da6032f1749a361ed6ed84390a1ebd50863debc931ef"
   },
   {
     "path": "Cores/BitBird.GBA/variants.json",
@@ -45,6 +45,6 @@
   },
   {
     "path": "README.md",
-    "sha256": "0f3011033ecaf3c316d463121e85b03ab2d224fece444146b9908a9c26437254"
+    "sha256": "3ff4bf02cf71a7d95b76a54769ea2c1b154fda1e1133fc7f204f24972a581596"
   }
 ]

@@ -1,4 +1,4 @@
-# Known limitations — 0.3.1
+# Known limitations — 0.4.0
 
 - Compatibility is supported by the reported hardware tests and development
   regressions, not an exhaustive all-games claim. CPU, video, audio and unusual
@@ -7,8 +7,12 @@
   a fixed multiplier or a promise to beat 2x in every game or scene. In
   CPU-saturated scenes the fixed 1.5x and 2x speeds can show little gain,
   because the game drops to every other frame; Max adapts instead.
-- During fast-forward, effects that change every scanline (perspective views,
-  wavy screens) can show banding.
+- During fast-forward, per-line register effects (perspective, split
+  screens, scrolling waves) stay aligned, but effects that rewrite palettes
+  or sprites every scanline, or switch the video mode partway down the
+  screen, can still band. Busy perspective scenes gain little speed.
+- The aspect settings have no effect while a Pocket Display Mode is on. After
+  undocking, the handheld aspect can take a moment to apply.
 - Save states and sleep/wake have positive user test reports. Cross-core and
   cross-identity Memories are unverified. Preserve normal game saves.
 - Cartridge RTC has positive reports, but rare cartridge peripherals and all

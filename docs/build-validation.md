@@ -1,3 +1,39 @@
+# 0.4.0 full-feature rebuild
+
+Quartus Prime Lite 18.1 compiled the full-feature public FPGA source with
+fitter seed 23. Minimum setup slack was +0.287 ns and minimum hold slack was
++0.048 ns, using 17,917 ALMs. All 27 physical audits passed. The rebuilt
+bitstream matches the hardware-tested development candidate byte for byte.
+See the [0.4.0 build receipt](build-validation-0.4.0-receipt.json).
+
+Source changes from 0.3.1: fast-forward modes and the turbo button; Game Pak
+EEPROM through the shared save controller with a new byte-sector engine;
+one shared 1/16 s timer per clock domain for the clocks and playtime; the
+"Check cart" message; docked and handheld aspect settings (scaler slot
+selection, Zoom crop and the Pocket's docked-state notification); a per-line
+replay of the display registers during fast-forward; and the IWRAM cache
+tags held in two MLAB copies (about 600 ALMs freed, the reason seed 23 now
+closes timing with the replay). The new aspect and raster-replay simulations
+(both bridge byte orders, crop timing, dock gating, 2x and 1.5x guest rasters
+with a negative control) passed. Before these additions, the fast-forward
+controls, scheduler, audio and resume simulations, 75 cartridge simulations
+(including new EEPROM engine and shared controller scenarios), the 80-test
+native cartridge bus set, all 31 compatibility negative controls and the
+Memories machine roundtrip passed. The IWRAM tag change keeps identical
+behaviour by construction and was checked by elaboration, the fitted build
+and the hardware tests below, not by a new simulation.
+
+On Pocket, the development candidates passed cartridge writeback and
+pre-write backups in FireRed (128 KiB Flash), Golden Sun (64 KiB Flash), Dawn
+of Souls (SRAM) and The Minish Cap (EEPROM); the playtime overlay and its
+total across sleep/wake; a Pokémon ROM's in-game clock, including time passed
+while the Pocket was off and across sleep/wake; the "Check cart" message with
+an empty slot; and the fast-forward toggle and turbo. On the identical final
+image, the Docked and Handheld aspect settings switched correctly on dock and
+undock (with Display Mode off); fast-forward kept the Final Fantasy IV world
+map and the Final Fantasy I airship view, including its horizon, correct;
+normal-speed play was unchanged; and a Memory saved and loaded.
+
 # 0.3.1 full-feature rebuild
 
 Quartus Prime Lite 18.1 compiled the full-feature public FPGA source with

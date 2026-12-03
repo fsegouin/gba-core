@@ -1,20 +1,20 @@
 {
   "schema": 1,
   "identity": "BitBird.GBA",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "release_version": {
-    "version": "0.3.1",
-    "tag": "v0.3.1",
-    "date": "2026-11-27"
+    "version": "0.4.0",
+    "tag": "v0.4.0",
+    "date": "2026-12-04"
   },
-  "image_sha256": "232a5db0bae97ca369c9893476d5aa4a5f8bb81692d017daadb46793086dcf8b",
+  "image_sha256": "56ba7ed69900b4d822be6e009720941037b94a8fc60ef7e693011bebd3f57c46",
   "timing": {
-    "setup_ns": 0.248,
-    "hold_ns": 0.082,
-    "alms": 18144,
+    "setup_ns": 0.287,
+    "hold_ns": 0.048,
+    "alms": 17917,
     "physical_audits": 27
   },
-  "scope": "Full-feature public source rebuild, including Play Cartridge, with passing timing and 27 physical audits; image identical to the hardware-tested 0.3.1 candidate.",
+  "scope": "Full-feature public source rebuild, including Play Cartridge, with passing timing and 27 physical audits; image identical to the hardware-tested 0.4.0 candidate.",
   "files": [
     {
       "path": "src/fpga/ap_core.qpf",
@@ -673,12 +673,12 @@
     },
     {
       "path": "pocket/manifest.json",
-      "sha256": "fda554a1de42eb2e3af0017c51ebfb719fb919002e58e9514066e83510e775e6",
+      "sha256": "db7a4aef90b68e0950c91302ae74a8789b9906e110d94afc31abc0e298ab9761",
       "kind": "release-metadata"
     },
     {
       "path": "pocket/README.md",
-      "sha256": "0f3011033ecaf3c316d463121e85b03ab2d224fece444146b9908a9c26437254",
+      "sha256": "7797350d12ca93c8d060efc8578fb5cbcbef1e3675ea1392b733626f51c225b1",
       "kind": "release-metadata"
     },
     {
@@ -688,12 +688,12 @@
     },
     {
       "path": "pocket/Cores/BitBird.GBA/bitstream.rbf_r",
-      "sha256": "232a5db0bae97ca369c9893476d5aa4a5f8bb81692d017daadb46793086dcf8b",
+      "sha256": "56ba7ed69900b4d822be6e009720941037b94a8fc60ef7e693011bebd3f57c46",
       "kind": "timing-validated-image"
     },
     {
       "path": "pocket/Cores/BitBird.GBA/core.json",
-      "sha256": "761645143826347e918e661fdcc6b48cbb31ecda38ee6f5d5f25dca04c5167e6",
+      "sha256": "f2cb056e6b3989088be5e231cd5a38dfb72c4c2e15af7060abaa9d820a7f065f",
       "kind": "release-metadata"
     },
     {
@@ -708,17 +708,17 @@
     },
     {
       "path": "pocket/Cores/BitBird.GBA/info.txt",
-      "sha256": "e538bac274122e34ae406ba57f652a0eb274cf39aa4031f2f84118d5d5fc9bbd",
+      "sha256": "5e0fe07242b7faeea2468892d20902f14ba2c87bf0bd483936012225c7914f0d",
       "kind": "tested-package"
     },
     {
       "path": "pocket/Cores/BitBird.GBA/input.json",
-      "sha256": "e0c5db45e264d3e5e035fe1380a0ef788e1ec562e5cbe869576899977ac2fbd4",
+      "sha256": "115880b47c64e33187f7d63433ec994c9e6bdde929a1a043b854a54066ca0164",
       "kind": "tested-package"
     },
     {
       "path": "pocket/Cores/BitBird.GBA/interact.json",
-      "sha256": "c1f4926dca969c1579730bbab101d022b397346266aa27b7badf145ef643c49a",
+      "sha256": "335a6cd789bbcb0ba7f60b26bcb3910fb6a0d96404ccd2eee1a1d71a53517b93",
       "kind": "tested-package"
     },
     {
@@ -728,7 +728,7 @@
     },
     {
       "path": "pocket/Cores/BitBird.GBA/video.json",
-      "sha256": "5b4296030dc76484038999f902c05a8f568a37b3074b636d6cbf7c9a4cdb5ba2",
+      "sha256": "2cddf9c798334a841094881849e80fe9b3d9561c6020da18d9c94fb6f8088686",
       "kind": "release-metadata"
     },
     {
@@ -910,11 +910,16 @@
       "path": "docs/build-validation-0.3.1-receipt.json",
       "sha256": "62e739b7aee31938a3258ad84176faee67ec76b03d76126e2bd12681d457dd58",
       "kind": "build-validation"
+    },
+    {
+      "path": "docs/build-validation-0.4.0-receipt.json",
+      "sha256": "8e25fb126f033202ec7263aea9969b74c5cacc2ab90d218e696147ac6fdfd776",
+      "kind": "build-validation"
     }
   ],
   "hardware_acceptance": {
     "new_hardware_test": true,
-    "date": "2026-11-27",
-    "scope": "0.3.1: owner Pocket test of the identical image: Dawn of Souls kept its saved playtime total across Play Cartridge sleep/wake. 0.3.0: owner Pocket tests of the development candidates: cartridge writeback in FireRed (128 KiB Flash), Golden Sun (64 KiB Flash), Dawn of Souls (SRAM) and The Minish Cap (EEPROM); Memories in cartridge and ROM games; cartridge pulled during play and before a save; power-off shortly after a save; sleep/wake in Dawn of Souls; and, on the identical final image, the Final Fantasy I airship view and the regression games"
+    "date": "2026-12-04",
+    "scope": "0.4.0: owner Pocket tests of the identical image: Docked and Handheld aspect settings, switching on dock and undock, with Display Mode off; fast-forward in the Final Fantasy IV world map and the Final Fantasy I airship (horizon correct), normal-speed play in both, and a Memory saved and loaded. Owner Pocket tests of the earlier development candidates: cartridge writeback and pre-write backups in FireRed (128 KiB Flash), Golden Sun (64 KiB Flash), Dawn of Souls (SRAM) and The Minish Cap (EEPROM, now through the shared save controller); playtime overlay and total across sleep/wake; a Pokemon ROM in-game clock, offline and across sleep/wake; the Check cart message with an empty slot; and, on the identical image, the fast-forward toggle and turbo. 0.3.1: owner Pocket test of the identical image: Dawn of Souls kept its saved playtime total across Play Cartridge sleep/wake. 0.3.0: owner Pocket tests of the development candidates: cartridge writeback in FireRed (128 KiB Flash), Golden Sun (64 KiB Flash), Dawn of Souls (SRAM) and The Minish Cap (EEPROM); Memories in cartridge and ROM games; cartridge pulled during play and before a save; power-off shortly after a save; sleep/wake in Dawn of Souls; and, on the identical final image, the Final Fantasy I airship view and the regression games"
   }
 }

@@ -1,4 +1,4 @@
-# Installation and use — GBA by BitBird 0.3.1
+# Installation and use — GBA by BitBird 0.4.0
 
 Install the versioned package from the repository Releases page when available.
 BIOS and game files are not included. You need an Analogue Pocket, an SD card and your own GBA files.
@@ -13,7 +13,7 @@ See [Analogue's OS 2.0 notes](https://www.analogue.co/support/pocket/firmware/2.
 ## Install
 
 1. Back up the card, including Cores, Assets, Saves, Settings and Memories.
-2. Extract `BitBird.GBA_0.3.1.zip` to a temporary directory on your computer.
+2. Extract `BitBird.GBA_0.4.0.zip` to a temporary directory on your computer.
 3. Merge its `Cores`, `Platforms` and `Assets` folders into the card root. Merge
    matching folders; do not replace or erase whole card directories. Keep other
    cores and existing game/save data. The README, source information and license
@@ -78,10 +78,16 @@ is kept in the game's `.gbkstat` file like any other game.
 ## Controls and settings
 
 Pocket A/B, L/R, Start, Select and the D-pad provide the corresponding GBA
-controls. Hold X for fast-forward, or enable the Fast-forward checkbox in the
-core settings. Select 1.5x, 2x or Max separately; Max is workload-dependent and
-is not a guaranteed fixed game speed. Fast-forward mute is optional and defaults
-off. The checkbox, selected speed and mute preference are persistent settings.
+controls. The Fast-forward setting chooses how X works: Hold (the default) runs
+fast while X is held, Toggle with X switches fast-forward on and off with each
+press, and Always on keeps it running. Select 1.5x, 2x or Max separately; Max is
+workload-dependent and is not a guaranteed fixed game speed. Fast-forward mute
+is optional and defaults off.
+
+Turbo button sets Y to repeat A or B 15 times a second while held (Off by
+default). The Fast-forward and Turbo buttons can be moved to other Pocket
+buttons in the Pocket's Controls menu. All of these settings persist; a
+Fast-forward checkbox that was ticked in 0.3.x becomes Always on.
 
 Clock, session time and total playtime overlays can be enabled independently,
 with six positions. They are optional and are not substitutes for the cartridge
@@ -107,6 +113,8 @@ development identity will load correctly in this core.
 For a BitBird.GBA update, back up first and replace only the supplied package
 files. Retain Assets, Saves, Settings and Memories. Updating from 0.1.x keeps
 existing saves, settings, Memories and `.gbkstat` playtime/RTC sidecars.
+After updating, load the core fresh rather than resuming it from sleep, so
+the new core and its settings menu match.
 
 ## Troubleshooting and rollback
 

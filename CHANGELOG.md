@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.4.0 — 2026-12-04
+
+Picture shape settings, fast-forward modes and a turbo button.
+
+- **Docked aspect**: Native 3:2 (default), Wide 5:3, Stretch 16:9 (fills a
+  TV, slightly wide) or Zoom 16:9 (fills a TV at the correct shape by
+  trimming 12 lines from the top and bottom).
+- **Handheld aspect**: Native 3:2 (default), 4:3 or Fill (stretched taller
+  to fill the Pocket's screen). The Pocket switches between the two as you
+  dock and undock; the change can take a moment after undocking.
+- **Display Modes take priority**: with a Pocket Display Mode on (for
+  example Backlit Color LCD), the Pocket keeps the original screen shape and
+  the aspect settings have no effect. Set Display Mode to off to use them.
+- **Fast-forward mode**: the Fast-forward setting now chooses how X works:
+  Hold (default), Toggle with X, or Always on. A Fast-forward checkbox that
+  was ticked in 0.3.x becomes Always on.
+- **Raster effects in fast-forward**: each screen line now keeps the
+  scrolling, scaling, window and blending settings the game set for it, so
+  perspective and split-screen views such as Final Fantasy IV's world map
+  and Final Fantasy I's airship stay correct while fast-forwarding.
+- **Turbo button**: hold Y to repeat A or B 15 times a second, in step with
+  the game's frames. Choose A, B or Off (default) in the core settings.
+- **Remappable**: Fast-forward and Turbo appear in the Pocket's Controls menu,
+  so either can be moved to another button.
+- **Play Cartridge**: a cartridge that can't be read now shows "Check cart" on
+  a red loading bar instead of waiting forever.
+- **Smaller core**: EEPROM saves now share the Flash/SRAM save controller,
+  the clocks share one timer per clock domain, and the internal-RAM cache
+  keeps its tags in compact memory. The freed space keeps room for new
+  features. Saves, clocks, playtime and speed behave as before.
+
+After updating, load the core fresh instead of resuming from sleep, so the
+new settings menu and the new core match.
+
+Tested with Pokémon FireRed (128 KiB Flash), Golden Sun (64 KiB Flash), Final
+Fantasy I & II: Dawn of Souls (SRAM) and The Legend of Zelda: The Minish Cap
+(EEPROM) cartridges, a Pokémon ROM with its in-game clock, sleep/wake, the
+aspect settings docked and handheld, and fast-forward in the Final Fantasy IV
+world map and the Final Fantasy I airship, and Memories saved and loaded on
+the final image. Saves, settings, Memories and
+sidecars from 0.3.x carry over unchanged.
+
 ## 0.3.1 — 2026-11-27
 
 Fix Play Cartridge playtime being lost after sleep/wake. After a wake the
