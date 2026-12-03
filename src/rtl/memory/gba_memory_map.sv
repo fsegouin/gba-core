@@ -534,7 +534,12 @@ module gba_memory_map #(
     reg [IWRAM_CACHE_WORDS-1:0] iwram_cache_valid;
     localparam IWRAM_CACHE_INDEX_BITS=$clog2(IWRAM_CACHE_WORDS);
     // The index already identifies the low physical word-address bits.
-    reg [12-IWRAM_CACHE_INDEX_BITS:0] iwram_cache_tag[0:IWRAM_CACHE_WORDS-1];
+    // The hit check and the store invalidation read tags at different
+    // indexes in the same clock. Two identical MLAB copies, always written
+    // together, give each its own flow-through read port; a single array
+    // with two read ports was built from registers and wide muxes instead.
+    (* ramstyle="MLAB, no_rw_check" *) reg [12-IWRAM_CACHE_INDEX_BITS:0] iwram_cache_tag[0:IWRAM_CACHE_WORDS-1];
+    (* ramstyle="MLAB, no_rw_check" *) reg [12-IWRAM_CACHE_INDEX_BITS:0] iwram_store_tag[0:IWRAM_CACHE_WORDS-1];
     // MLAB supports a flow-through read, preserving the one-clock hit path.
     // Fills occur in state 6, when no cache hit can consume read/write data.
     (* ramstyle="MLAB, no_rw_check" *) reg [31:0] iwram_cache_data[0:IWRAM_CACHE_WORDS-1];
@@ -567,12 +572,13 @@ module gba_memory_map #(
         else if((dma_active && dma_req && dma_write && dma_ready_signal && dma_addr[31:24]==8'h03) ||
                 (!dma_active && req && write && addr[31:24]==8'h03))
             begin
-                if(iwram_cache_tag[iwram_write_index]==iwram_write_addr[14:2+IWRAM_CACHE_INDEX_BITS])
+                if(iwram_store_tag[iwram_write_index]==iwram_write_addr[14:2+IWRAM_CACHE_INDEX_BITS])
                     iwram_cache_valid[iwram_write_index]<=0;
             end
         else if(!dma_active && read_state==6 && pending_addr[31:24]==8'h03) begin
             iwram_cache_valid[iwram_fill_index]<=1;
             iwram_cache_tag[iwram_fill_index]<=pending_addr[14:2+IWRAM_CACHE_INDEX_BITS];
+            iwram_store_tag[iwram_fill_index]<=pending_addr[14:2+IWRAM_CACHE_INDEX_BITS];
             iwram_cache_data[iwram_fill_index]<=iwram_ram_rdata;
         end
     end
