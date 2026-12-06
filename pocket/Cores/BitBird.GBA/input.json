@@ -37,12 +37,12 @@
           },
           {
             "id": 6,
-            "name": "Fast-forward",
+            "name": "Fast-forward/Step",
             "key": "pad_btn_x"
           },
           {
             "id": 7,
-            "name": "Turbo",
+            "name": "Turbo/Run",
             "key": "pad_btn_y"
           }
         ]

@@ -7,6 +7,6 @@ the cart, with a backup on the SD card.
 
 - Memories and sleep/wake
 - Fast-forward
-- Clock and playtime overlays
+- Clock, playtime and frame/RNG counter overlays
 - Soft Colors
 - Real-time clock support

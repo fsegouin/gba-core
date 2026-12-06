@@ -89,9 +89,61 @@ default). The Fast-forward and Turbo buttons can be moved to other Pocket
 buttons in the Pocket's Controls menu. All of these settings persist; a
 Fast-forward checkbox that was ticked in 0.3.x becomes Always on.
 
+Frame control (off by default) freezes the game on each frame so you can play
+it one frame at a time. Each press of X advances exactly one frame, however
+long it is held. Every button you press while the game is frozen counts for
+that next frame, even if you let go before pressing X: tap A, then X, and the
+game sees A held for that one frame. A button still held when you press X
+counts too, so holding Right across several presses of X keeps Right held on
+each frame. Holding Y runs the game at normal speed; it freezes again at the
+next frame after you let go. Leaving a freeze with Y plays the collected
+buttons the same way, for the first frame, then the buttons are live while Y
+stays held: tap A, then hold Y, and the game sees A for that one frame. While
+Frame control is on, X and Y do not fast-forward or turbo, and presses made
+in the Pocket menu are ignored. Turning it on also switches off a toggled
+fast-forward, which stays off until you press X again. The game stays silent
+while frozen. The setting persists, so with it on the game starts frozen on
+its first frame (a blank screen): press X or hold Y to go on. Memories and
+sleep work while frozen. In the Pocket's Controls menu the two buttons are
+listed as Fast-forward/Step and Turbo/Run.
+
 Clock, session time and total playtime overlays can be enabled independently,
 with six positions. They are optional and are not substitutes for the cartridge
-RTC. Pocket's Display Mode menu provides the enabled LCD/CRT effects; these do
+RTC.
+
+Frame counter (Off by default) shows, in the bottom left or bottom right
+corner, "F" and the number of frames the game has run since it last started.
+It holds at 0 during the BIOS logo and restarts at 0 each time the game
+starts: when you load it, after a core reset, and when the game soft-resets
+itself (Start+Select+A+B). It counts the game's own frames, about 59.73 a
+second: it runs faster during fast-forward and stands still while the game
+is paused. It stops at 99999999, about 465 hours. Loading a Memory or waking
+from sleep also restarts it at 0. If the clock or playtime overlay is in the
+same corner, the frame counter sits directly above it.
+
+Counter shows (Frames by default) chooses what the frame counter displays.
+RNG advances shows "R" and the number of times the game's random number
+generator has advanced since the game last seeded it, the number an RNG
+manipulation calculator works with. It is meant for Pokémon Ruby, Sapphire,
+Emerald, FireRed and LeafGreen, in any language or revision: the core
+recognises their generator by its arithmetic, so no per-game setup is needed.
+Each call the game makes to the generator counts once, whether from the
+once-per-frame update or from anything else (wandering characters, battles,
+a Pokémon being generated), so the count is not the frame count. Emerald
+starts its generator at 0 when it starts and does not reseed it on a
+continued save, so its count is the advances since the game started. Ruby,
+Sapphire, FireRed and LeafGreen seed theirs differently on each boot, so
+their count starts again at 0 at that seed; the overlay shows the advances,
+not the seed. The count follows the frame counter's other rules: it holds
+at 0 during the BIOS logo, restarts when the game starts, stands still while
+the game is paused, stops at 99999999, and restarts at 0 when a Memory is
+loaded or the Pocket wakes from sleep. After a Memory load it therefore
+counts the advances since the load, not since the seed, so it cannot be used
+to reach a target advance counted from the seed; start the game without
+loading a Memory for that. Both counts always run, so switching between
+Frames and RNG advances mid-game shows the right number at once.
+
+Pocket's Display Mode menu provides the enabled LCD/CRT effects; these do
 not change the GBA core's native 240x160, 3:2 output. Frame-blending controls,
 where offered, belong to Pocket's display mode rather than a core checkbox.
 

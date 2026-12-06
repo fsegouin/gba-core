@@ -83,6 +83,17 @@
         ]
       },
       {
+        "id": 269,
+        "name": "Frame control",
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "defaultval": 0,
+        "value": 1,
+        "value_off": 0,
+        "address": "0x10000038"
+      },
+      {
         "id": 265,
         "name": "Docked aspect",
         "type": "list",
@@ -210,6 +221,48 @@
         "type": "list",
         "persist": true,
         "defaultval": 0
+      },
+      {
+        "id": 268,
+        "name": "Frame counter",
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "defaultval": 0,
+        "address": "0x10000034",
+        "options": [
+          {
+            "name": "Off",
+            "value": 0
+          },
+          {
+            "name": "Bottom left",
+            "value": 1
+          },
+          {
+            "name": "Bottom right",
+            "value": 2
+          }
+        ]
+      },
+      {
+        "id": 270,
+        "name": "Counter shows",
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "defaultval": 0,
+        "address": "0x1000003C",
+        "options": [
+          {
+            "name": "Frames",
+            "value": 0
+          },
+          {
+            "name": "RNG advances",
+            "value": 1
+          }
+        ]
       }
     ],
     "magic": "APF_VER_1"

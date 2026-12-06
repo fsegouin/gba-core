@@ -13,6 +13,8 @@ Pocket OS 2.0+ is needed for the advertised LCD/CRT display-mode features.
 Hold X for fast-forward, or set it to Always on or Toggle with X in the core
 settings, where speed and optional mute are chosen too. Turbo repeats A or B
 while Y is held. Use the Pocket's Controls menu to move either button.
+With Frame control on, X advances the frozen game one frame and Y runs it;
+buttons pressed while frozen play on the next frame either way.
 Docked aspect and Handheld aspect set the picture shape for the TV and the
 Pocket's screen; they apply with Display Mode off. Use the game's normal saves and keep backups;
 Pocket Memories and sleep/wake serve a different purpose.

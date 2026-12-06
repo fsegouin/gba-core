@@ -69,6 +69,11 @@ endmodule
 // red and the text becomes "No cartridge" (load_missing: the Pocket reports no
 // usable GBA cartridge) or "Check cart" (nothing could be read: an empty
 // slot, which the Pocket still reports as a powered cartridge, or bad contacts).
+// The frame counter is one more line, "F" (frames) or "R" (random number
+// generator advances) and its digits without leading zeros, in a bottom
+// corner. Sharing that corner with the clock/playtime lines, it sits directly
+// above them; they keep their own place. Both boxes
+// use the same font ROM and mix, and never overlap, so one lookup serves both.
 module gba_playtime_overlay #(parameter bit LOADING=0)(
     input wire clk,reset,
     input wire [23:0] rgb_in,
@@ -79,6 +84,9 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     input wire wall_valid,
     input wire [15:0] wall_hhmm,
     input wire [27:0] session_hhmm,total_hhmm,
+    input wire [1:0] frame_corner, // frame counter: 0 off, 1 bottom left, 2 bottom right
+    input wire [31:0] frame_bcd, // eight BCD digits, most significant nibble first
+    input wire frame_rng, // frame_bcd counts RNG advances: prefix "R", not "F"
     input wire loading,load_failed,load_missing, // video clock; used only when LOADING
     input wire [7:0] load_progress, // 0..255 of the copy
     output wire [23:0] rgb,
@@ -126,7 +134,8 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
             27:glyph=15'b010_111_010_010_011; // t
             28:glyph=15'b000_111_111_100_111; // e
             29:glyph=15'b100_101_110_101_101; // k
-            default:glyph=15'b000_000_111_000_000; // unavailable clock
+            30:glyph=15'b111_100_110_100_100; // F (frame counter)
+            31:glyph=15'b110_101_110_101_101; // R (RNG advance counter)
         endcase
     endfunction
     function automatic [1:0] raster_mask(input [4:0] symbol,input [2:0] px,py);
@@ -181,7 +190,7 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     // the existing one-clock RGB/control latency without a second stage.
     always @(posedge clk)begin
         if(LOADING && show_loading)pixel_mask<=font_masks[{1'b1,message_bank,loading_row,loading_column}];
-        else pixel_mask<=font_masks[{1'b0,ch,column,row}];
+        else pixel_mask<=font_masks[{1'b0,in_frame ? frame_ch : ch,column,in_frame ? frame_row : row}];
     end
     assign rgb=mask_enabled ? (pixel_mask[1] ? 24'hffffff : pixel_mask[0] ? 24'd0 : base_rgb) : base_rgb;
     wire centred=position==4 || position==5;
@@ -209,13 +218,55 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     wire [1:0] line_number=local_y[4:3];
     wire [1:0] source_line=line_number==0 ? first_line : line_number==1 ? second_line : 2'd2;
     wire [6:0] local_x=7'(x-origin_x);
+    // Frame counter line: "F" or "R", then the significant digits, all held
+    // from VS.
+    reg [1:0] frame_position=0;
+    reg frame_advances=0;
+    reg [31:0] frames=0;
+    reg [3:0] frame_digits=1; // 1..8, leading zeros dropped
+    function automatic [3:0] significant_digits(input [31:0] bcd);
+        begin
+            significant_digits=1;
+            for(integer digit=1;digit<8;digit=digit+1)
+                if(bcd[digit*4+:4]!=0)significant_digits=4'(digit+1);
+        end
+    endfunction
+    wire frame_on=frame_position==2'd1 || frame_position==2'd2;
+    wire frame_right=frame_position==2'd2;
+    // Sharing a bottom corner, stack directly above the clock/playtime lines.
+    wire frame_shared=frame_right ? position==3 : position==2;
+    wire [8:0] frame_width={5'd0,frame_digits}*9'd5+9'd5;
+    wire [8:0] frame_origin_x=frame_right ? 9'd238-frame_width : 9'd2;
+    wire [8:0] frame_origin_y=(short_frame ? 9'd126 : 9'd150)-(frame_shared ? {4'd0,line_count,3'd0} : 9'd0);
+    wire in_frame=frame_on && x>=frame_origin_x && x<frame_origin_x+frame_width &&
+        y>=frame_origin_y && y<frame_origin_y+9'd7;
+    wire [6:0] frame_local_x=7'(x-frame_origin_x);
+    wire [2:0] frame_row=3'(y-frame_origin_y);
     // The font ROM already registers this address. A combinational lookup
     // shares quotient and remainder without adding a pixel of latency.
+    // The two text boxes never overlap, so they share this lookup too.
     (* romstyle="MLAB" *) reg [7:0] character_columns[0:127];
     initial for(integer pixel=0;pixel<128;pixel=pixel+1)
         character_columns[pixel]={5'(pixel/5),3'(pixel%5)};
-    wire [4:0] character=character_columns[local_x][7:3];
-    wire [2:0] column=character_columns[local_x][2:0],row=local_y[2:0];
+    wire [6:0] text_x=in_frame ? frame_local_x : local_x;
+    wire [4:0] character=character_columns[text_x][7:3];
+    wire [2:0] column=character_columns[text_x][2:0],row=local_y[2:0];
+    reg [4:0] frame_ch;
+    always @*begin
+        frame_ch=frame_advances ? 5'd31 : 5'd30;
+        // Bound the digit mux explicitly, as for the day digits.
+        if(character!=0)case(frame_digits-character[3:0])
+            0:frame_ch={1'b0,frames[3:0]};
+            1:frame_ch={1'b0,frames[7:4]};
+            2:frame_ch={1'b0,frames[11:8]};
+            3:frame_ch={1'b0,frames[15:12]};
+            4:frame_ch={1'b0,frames[19:16]};
+            5:frame_ch={1'b0,frames[23:20]};
+            6:frame_ch={1'b0,frames[27:24]};
+            7:frame_ch={1'b0,frames[31:28]};
+            default:frame_ch=17;
+        endcase
+    end
     reg [4:0] ch;
     reg line_enabled;
     reg [27:0] duration;
@@ -256,14 +307,14 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
     end
     always @(posedge clk)begin
         if(reset)begin
-            x<=0;y<=0;previous_de<=0;line_count<=0;show_loading<=0;
+            x<=0;y<=0;previous_de<=0;line_count<=0;show_loading<=0;frame_position<=0;
             base_rgb<=0;mask_enabled<=0;de<=0;skip<=0;hs<=0;vs<=0;
         end else begin
             de<=de_in;skip<=skip_in;hs<=hs_in;vs<=vs_in;
             // Blanking RGB carries APF scaler commands; recolor active pixels only.
             base_rgb<=show_loading && de_in ? loading_rgb : rgb_in;
-            mask_enabled<=de_in && (show_loading ? in_loading_text :
-                in_area && row<7 && line_enabled && (source_line!=0 || character<5));
+            mask_enabled<=de_in && (show_loading ? in_loading_text : in_frame ||
+                (in_area && row<7 && line_enabled && (source_line!=0 || character<5)));
             previous_de<=de_in;
             if(previous_de && !de_in)y<=y+1'b1;
             if(de_in && !skip_in)x<=x+1'b1;
@@ -275,6 +326,8 @@ module gba_playtime_overlay #(parameter bit LOADING=0)(
                 first_line<=show[0] ? 2'd0 : show[1] ? 2'd1 : 2'd2;
                 second_line<=show[0] && show[1] ? 2'd1 : 2'd2;
                 clock_valid<=wall_valid;wall<=wall_hhmm;session<=session_hhmm;total<=total_hhmm;
+                frame_position<=frame_corner;frames<=frame_bcd;frame_digits<=significant_digits(frame_bcd);
+                frame_advances<=frame_rng;
                 show_loading<=LOADING && loading;loading_failed<=LOADING && load_failed;
                 loading_missing<=LOADING && load_missing;
                 progress<=LOADING ? load_progress : 8'd0;

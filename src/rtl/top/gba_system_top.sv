@@ -21,6 +21,11 @@ module gba_system_top #(
     input wire fast_forward_mute,
     input wire [1:0] fast_forward_speed,
 `endif
+`ifdef GBK_FRAME_CONTROL
+    input wire frame_pause,                        // execution clock, registered
+    output wire [16:0] frame_guest_position,       // execution clock
+    output wire [16:0] frame_host_position,        // clk (video) domain
+`endif
 `ifdef GBK_SAVESTATE
     // Execution-clock-domain state control and one shared 32-bit register bus.
     input wire state_cpu_request,state_dma_request,state_hold,state_reg_write,
@@ -72,6 +77,14 @@ module gba_system_top #(
     input wire [3:0] link_pins_in,
     output wire [3:0] link_pins_out,link_pins_dir,
     output wire guest_stopped,
+`ifdef GBK_FRAME_COUNTER
+    output wire [7:0] guest_line, // execution clock: guest VCOUNT, for the frame counter
+`endif
+`ifdef GBK_RNG_COUNTER
+    output wire [6:0] rng_read_tap,   // execution clock: memory-map taps for the RNG counter
+    output wire [50:0] rng_write_tap,
+    output wire [31:0] rng_ram_rdata,
+`endif
     output wire signed [15:0] audio_left, audio_right,
     input  logic [31:0] controller_keys,
     input  logic        cart_load_clk,
@@ -345,6 +358,17 @@ module gba_system_top #(
 `ifdef GBK_GAMEPAK_BOOT_SCANOUT
     assign cart_boot_frame_start=host_display_position==0;
 `endif
+`ifdef GBK_FRAME_COUNTER
+`ifndef GBK_PLAYTIME
+    initial $error("GBK_FRAME_COUNTER needs GBK_PLAYTIME, whose overlay draws the count");
+`endif
+    assign guest_line=guest_display_position[16:9];
+`endif
+`ifdef GBK_RNG_COUNTER
+`ifndef GBK_FRAME_COUNTER
+    initial $error("GBK_RNG_COUNTER needs GBK_FRAME_COUNTER, whose counter and overlay show the count");
+`endif
+`endif
 `ifdef GBK_SAVESTATE
     wire state_video_blank,state_video_invalidate,state_render_invalidate;
     wire state_bus_idle,state_rom_cpu_idle,state_rom_memory_idle,state_ewram_idle,state_ram_cdc_idle;
@@ -383,6 +407,22 @@ module gba_system_top #(
         assign stop_resync_pause=1'b0;
         assign stop_resync_blank=1'b0;
     end endgenerate
+    wire bus_guest_stopped;
+`ifdef GBK_FRAME_CONTROL
+`ifndef GBK_FAST_FORWARD
+    initial $error("GBK_FRAME_CONTROL needs GBK_FAST_FORWARD for its raster replay");
+`endif
+    // Frame control's freeze joins the guest pause from one register. It is
+    // not a STOP: the picture is not blanked and the guest is not reported
+    // stopped, so guest_stopped keeps its native meaning.
+    wire guest_pause=stop_resync_pause || frame_pause;
+    assign guest_stopped=raw_stopped || stop_resync_pause;
+    assign frame_guest_position=guest_display_position;
+    assign frame_host_position=host_display_position;
+`else
+    wire guest_pause=stop_resync_pause;
+    assign guest_stopped=bus_guest_stopped;
+`endif
     (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [1:0] stop_video_sync;
     always @(posedge fast_clk) begin
         if(reset_render) stop_video_sync<=0;
@@ -421,7 +461,7 @@ module gba_system_top #(
     wire save_flash512;
 `ifdef GBK_FAST_FORWARD
     wire signed [15:0] guest_audio_left,guest_audio_right;
-    wire fast_audio_muted=(fast_forward===1'b1 && fast_forward_mute===1'b1) || stop_resync_pause;
+    wire fast_audio_muted=(fast_forward===1'b1 && fast_forward_mute===1'b1) || guest_pause;
     assign audio_left=fast_audio_muted ? 16'sd0 : guest_audio_left;
     assign audio_right=fast_audio_muted ? 16'sd0 : guest_audio_right;
 `endif
@@ -468,12 +508,15 @@ module gba_system_top #(
         .state_bulk_valid,.state_bulk_write,.state_bulk_response_ready,.state_bulk_addr,.state_bulk_wdata,
         .state_bulk_ready,.state_bulk_response,.state_bulk_error,.state_bulk_busy,.state_bulk_rdata,
 `endif
-        .clk(execution_clk), .render_clk(fast_clk), .reset(reset_exec),.guest_stopped,
+        .clk(execution_clk), .render_clk(fast_clk), .reset(reset_exec),.guest_stopped(bus_guest_stopped),
+`ifdef GBK_RNG_COUNTER
+        .rng_read_tap,.rng_write_tap,.rng_ram_rdata,
+`endif
 `ifdef GBK_FAST_FORWARD
         .fast_forward,
         .fast_forward_speed,
 `endif
-        .raw_stopped,.stop_resync_pause,.display_position(guest_display_position),.debug_cycle_profile,.debug_stall_profile,
+        .raw_stopped,.stop_resync_pause(guest_pause),.display_position(guest_display_position),.debug_cycle_profile,.debug_stall_profile,
         .cart_rtc,.rtc_host_toggle,.rtc_host_valid,.rtc_host_date,.rtc_host_time,
         .rtc_host_epoch,.rtc_persistence_request,.rtc_persistence_operation,
         .rtc_persistence_payload,.rtc_persistence_acknowledge,.rtc_persistence_reply,
@@ -806,10 +849,31 @@ module gba_system_top #(
     assign draw_dispcnt={draw_dispcnt_replayed[15:3],ppu_dispcnt[2:0]};
     assign {draw_dispcnt_replayed,draw_mosaic,draw_bg0cnt,draw_bg1cnt,draw_bg2cnt,draw_bg3cnt,draw_bg0hofs,draw_bg0vofs,draw_bg1hofs,draw_bg1vofs,draw_bg2hofs,draw_bg2vofs,draw_bg3hofs,draw_bg3vofs,draw_win0h,draw_win1h,draw_win0v,draw_win1v,draw_winin,draw_winout,draw_bldcnt,draw_bldalpha,draw_bldy,draw_bg2x,draw_bg2y,draw_bg3x,draw_bg3y,draw_bg2pa,draw_bg2pc,draw_bg3pa,draw_bg3pc}=draw_state;
 `ifdef GBK_FAST_FORWARD
+`ifdef GBK_FRAME_CONTROL
+`ifdef GBK_SAVESTATE
+    // A Memory load writes guest registers while the guest is parked. From
+    // its first write until the park ends, line records are stale. Registered:
+    // a write moves the guest line one clock later, when this is already high.
+    reg replay_restoring=0;
+    always @(posedge execution_clk)
+        replay_restoring<=!reset_exec && state_hold===1'b1 && (replay_restoring || state_reg_write===1'b1);
+`else
+    wire replay_restoring=1'b0;
+`endif
+`else
+    wire replay_restoring=1'b0; // only a frozen frame depends on complete records
+`endif
     generate if(FAST_CPU && NATIVE_TIMING) begin : ff_raster_replay
         gba_ff_raster_replay #(.WIDTH(DRAW_WIDTH)) replay(.cpu_clk(execution_clk),.cpu_reset(reset_exec),
             .guest_line(guest_display_position[16:9]),
             .accelerated(fast_forward===1'b1 || fast_forward_realign===1'b1),
+`ifdef GBK_FRAME_CONTROL
+            // A frozen frame is redrawn with the line values it was drawn with.
+            .frozen(frame_pause),
+`else
+            .frozen(1'b0),
+`endif
+            .restore(replay_restoring),
             .live(draw_live),.video_clk(clk),.video_reset(reset_video),
             .host_position(host_display_position),.drawn(draw_state));
     end else begin : ff_raster_live

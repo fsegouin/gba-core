@@ -13,8 +13,15 @@ A Game Boy Advance compatible openFPGA core for Analogue Pocket. Version
 - Fast-forward on X: hold, toggle or always on; 1.5x, 2x and workload-dependent Max.
 - Persistent fast-forward mode, speed and optional mute settings.
 - Turbo button: hold Y to repeat A or B, 15 presses a second.
+- Frame control: freeze the game and advance it one frame per X press, or
+  hold Y to run; the buttons pressed while frozen play on the next frame
+  either way.
 - Optional clock, session-time and total-playtime overlays with six positions;
   playtime uses days/hours/minutes, hiding days below 24 hours.
+- Optional frame counter in a bottom corner: the game's own frames since it
+  last started or soft-reset, advancing with fast-forward, or, for RNG
+  manipulation in Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen, the
+  random number generator's advances since its seed.
 - Separate docked and handheld picture shapes: native 3:2, wider or taller
   stretches, or a 16:9 zoom that fills a TV.
 - Pocket LCD/CRT display modes for the native 240x160, 3:2 picture.
@@ -33,8 +40,11 @@ Follow [installation and controls](docs/installation.md).
 
 Hold X for fast-forward, or set it to Toggle or Always on in the core menu.
 Speed and optional mute have separate persistent settings. Turbo (Y) repeats A
-or B. Both buttons can be moved in the Pocket's Controls menu. Docked aspect
-and Handheld aspect set the picture shape for the TV and the Pocket's screen
+or B. Both buttons can be moved in the Pocket's Controls menu. With Frame
+control on, the game freezes on every frame: X advances one frame and holding
+Y runs normally, and either way the buttons pressed while frozen are played on
+the next frame (fast-forward and turbo are off meanwhile). Docked aspect and
+Handheld aspect set the picture shape for the TV and the Pocket's screen
 (with Display Mode off). Keep ordinary game saves and card backups.
 
 ## Building

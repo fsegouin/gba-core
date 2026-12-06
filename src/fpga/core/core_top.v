@@ -1304,9 +1304,21 @@ always @(*) begin
         else
         if(bridge_addr==32'h1000002C || bridge_addr==32'h10000030) bridge_rd_data <= gba_aspect_rdata;
         else
+`ifdef GBK_FRAME_COUNTER
+        if(bridge_addr==32'h10000034) bridge_rd_data <= gba_frame_counter_rdata;
+        else
+`endif
+`ifdef GBK_RNG_COUNTER
+        if(bridge_addr==32'h1000003C) bridge_rd_data <= gba_counter_shows_rdata;
+        else
+`endif
 `ifdef GBK_FAST_FORWARD
         if(bridge_addr==32'h10000010 || bridge_addr==32'h10000014 || bridge_addr==32'h10000018 ||
             bridge_addr==32'h10000028) bridge_rd_data <= gba_fast_forward_rdata;
+        else
+`endif
+`ifdef GBK_FRAME_CONTROL
+        if(bridge_addr==32'h10000038) bridge_rd_data <= gba_frame_control_rdata;
         else
 `endif
 `ifdef GBK_PLAYTIME
@@ -2332,6 +2344,33 @@ gba_apf_video_out video_output (
     .crop(gba_aspect_crop)
 );
 wire gba_guest_stopped;
+`ifdef GBK_FRAME_COUNTER
+// Emulated frame counter: the count lives in the guest execution clock
+// (gba_frame_counter, after the emulator) and is drawn by the overlay.
+wire [7:0] gba_guest_line;
+wire [31:0] gba_frame_counter_rdata,gba_frame_bcd;
+wire [1:0] gba_frame_position;
+wire gba_frame_rng;
+gba_frame_counter_setting #(.ADDRESS(32'h10000034),.LAST(2'd2)) frame_counter_setting(
+    .host_clk(clk_74a),.out_clk(clk_core_12288),.out_reset(core_video_reset),
+    .bridge_wr(bridge_wr),.bridge_rd(bridge_rd),.bridge_endian_little(bridge_endian_little),
+    .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),
+    .bridge_rdata(gba_frame_counter_rdata),.value(gba_frame_position));
+`ifdef GBK_RNG_COUNTER
+// "Counter shows": frames (0) or RNG advances (1). gba_frame_counter picks the
+// count in the execution clock, so the setting is synchronized there.
+wire [31:0] gba_counter_shows_rdata;
+wire [1:0] gba_counter_shows;
+wire [6:0] gba_rng_read_tap;
+wire [50:0] gba_rng_write_tap;
+wire [31:0] gba_rng_ram_rdata;
+gba_frame_counter_setting #(.ADDRESS(32'h1000003C),.LAST(2'd1)) counter_shows_setting(
+    .host_clk(clk_74a),.out_clk(clk_core_39936),.out_reset(core_cpu_reset),
+    .bridge_wr(bridge_wr),.bridge_rd(bridge_rd),.bridge_endian_little(bridge_endian_little),
+    .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),
+    .bridge_rdata(gba_counter_shows_rdata),.value(gba_counter_shows));
+`endif
+`endif
 `ifdef GBK_RTC_PERSISTENCE
 localparam GBA_RTC_PERSISTENCE=1;
 `else
@@ -2420,6 +2459,11 @@ gba_playtime_overlay #(
     .rgb_in(gba_apf_rgb),.de_in(gba_apf_de),.skip_in(gba_apf_skip),.hs_in(gba_apf_hs),.vs_in(gba_apf_vs),
     .short_frame(gba_aspect_crop),.show(gba_overlay_show),.corner(gba_overlay_corner),.wall_valid(gba_overlay_wall_valid),
     .wall_hhmm(gba_overlay_wall),.session_hhmm(gba_overlay_session),.total_hhmm(gba_overlay_total),
+`ifdef GBK_FRAME_COUNTER
+    .frame_corner(gba_frame_position),.frame_bcd(gba_frame_bcd),.frame_rng(gba_frame_rng),
+`else
+    .frame_corner(2'd0),.frame_bcd(32'd0),.frame_rng(1'b0),
+`endif
     .rgb(video_rgb),.de(video_de),.skip(video_skip),.hs(video_hs),.vs(video_vs));
 `else
 assign video_rgb=gba_apf_rgb;
@@ -2555,6 +2599,10 @@ wire gba_save_load_write = gba_save_write_allowed && bridge_wr && bridge_addr[31
 `ifdef GBK_FAST_FORWARD
 wire gba_turbo_a,gba_turbo_b; // Fast-forward module: VBlank-paced turbo
 `endif
+`ifdef GBK_FRAME_CONTROL
+wire gba_frame_control_on; // Frame control takes over X and Y while on
+wire [31:0] gba_frame_control_rdata;
+`endif
 wire [9:0] gba_controller_keys = {
     ~cont1_key[8],  // L
     ~cont1_key[9],  // R
@@ -2590,8 +2638,22 @@ gba_fast_forward fast_forward_control(.host_clk(clk_74a),.cpu_clk(clk_core_39936
 `ifdef GBK_GAMEPAK_BOOT_SCANOUT
         || (cart_trial_selected && !cart_boot_release_ack)
 `endif
+`ifdef GBK_FRAME_CONTROL
+        || gba_frame_control_on
+`endif
     ),
-    .hold_button(cont1_key[6]),.turbo_button(cont1_key[7]),.frame_start(gba_apf_vs),
+`ifdef GBK_FRAME_CONTROL
+    // Frame control reuses both buttons: no toggle or turbo state builds up.
+    .hold_button(cont1_key[6] && !gba_frame_control_on),.turbo_button(cont1_key[7] && !gba_frame_control_on),
+`else
+    .hold_button(cont1_key[6]),.turbo_button(cont1_key[7]),
+`endif
+    .frame_start(gba_apf_vs),
+`ifdef GBK_FRAME_CONTROL
+    .cancel_toggle(gba_frame_control_on),
+`else
+    .cancel_toggle(1'b0),
+`endif
     .turbo_a(gba_turbo_a),.turbo_b(gba_turbo_b),.bridge_wr(bridge_wr),.bridge_rd(bridge_rd),
     .endian_little(bridge_endian_little),.bridge_addr(bridge_addr),.bridge_wdata(bridge_wr_data),
     .bridge_rdata(gba_fast_forward_rdata),.active(gba_fast_forward_active),.realign(gba_fast_forward_realign),
@@ -2684,6 +2746,27 @@ always @(posedge clk_74a) begin
 end
 `endif
 
+`ifdef GBK_FRAME_CONTROL
+// Frame control runs with the guest: held in reset while loaders and the
+// cartridge copy run, it freezes from the first frame after release.
+wire gba_frame_pause;
+wire [9:0] gba_frame_keys;
+wire [16:0] gba_frame_guest_position,gba_frame_host_position;
+gba_frame_control frame_control(.host_clk(clk_74a),.cpu_clk(clk_core_39936),.video_clk(clk_core_12288),
+    .reset(gba_guest_reset),.in_menu(osnotify_inmenu),
+    .step_button(cont1_key[6]),.run_button(cont1_key[7]),.keys_in(gba_controller_keys),
+    .bridge_wr(bridge_wr),.bridge_rd(bridge_rd),.endian_little(bridge_endian_little),
+    .bridge_addr(bridge_addr),.bridge_wdata(bridge_wr_data),.bridge_rdata(gba_frame_control_rdata),
+    .enabled(gba_frame_control_on),
+`ifdef GBK_POCKET_STATE
+    .state_request(pstate_cpu_request),.state_hold(pstate_hold),
+`else
+    .state_request(1'b0),.state_hold(1'b0),
+`endif
+    .guest_position(gba_frame_guest_position),.host_position(gba_frame_host_position),
+    .guest_keys(gba_frame_keys),.pause(gba_frame_pause));
+`endif
+
 gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTERNAL_SAVE(GBA_EXTERNAL_SAVE),.RESET_PC(32'h00000000), .EXTERNAL_CARTRIDGE(1'b1),
                   .EXTERNAL_EWRAM(1'b1), .RENDER_SCHEDULER(1'b1), .NATIVE_TIMING(1'b1),.FAST_CPU(1),
                   .REGION_PROFILE(GBA_REGION_PROFILE),.ROM_PROFILE(GBA_REGION_PROFILE),
@@ -2693,6 +2776,10 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
     .fast_forward(gba_fast_forward_active),.fast_forward_realign(gba_fast_forward_realign),
     .fast_forward_speed(gba_fast_forward_speed),
     .fast_forward_mute(gba_fast_forward_mute),
+`endif
+`ifdef GBK_FRAME_CONTROL
+    .frame_pause(gba_frame_pause),.frame_guest_position(gba_frame_guest_position),
+    .frame_host_position(gba_frame_host_position),
 `endif
 `ifdef GBK_SAVESTATE
 `ifdef GBK_POCKET_STATE
@@ -2758,6 +2845,12 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
     .dram_cke(dram_cke),.dram_ras_n(dram_ras_n),.dram_cas_n(dram_cas_n),.dram_we_n(dram_we_n),
     .video_skip(gba_video_skip),
     .guest_stopped(gba_guest_stopped),
+`ifdef GBK_FRAME_COUNTER
+    .guest_line(gba_guest_line),
+`endif
+`ifdef GBK_RNG_COUNTER
+    .rng_read_tap(gba_rng_read_tap),.rng_write_tap(gba_rng_write_tap),.rng_ram_rdata(gba_rng_ram_rdata),
+`endif
     .audio_left(gba_audio_left),.audio_right(gba_audio_right),
     .clk(clk_core_12288),.cpu_clk(clk_core_39936),.debug_cycle_profile(gba_cycle_profile),.debug_rom_profile(gba_rom_profile),.debug_stall_profile(gba_stall_profile),
     .fast_clk(clk_core_133),
@@ -2769,7 +2862,11 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
     .rtc_host_date(rtc_date_bcd),.rtc_host_time(rtc_time_bcd),
     .link_pins_in({port_tran_so,port_tran_si,port_tran_sd,port_tran_sck}),
     .link_pins_out(gba_link_out),.link_pins_dir(gba_link_dir),
+`ifdef GBK_FRAME_CONTROL
+    .controller_keys(gba_frame_keys),
+`else
     .controller_keys(gba_controller_keys),
+`endif
     .cart_load_clk(clk_74a),
     .cart_load_reset(memory_startup_reset),
     .cart_load_write(gba_cart_load_write),
@@ -2974,6 +3071,36 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
     .debug_irq_ewram_source_instr(gba_debug_irq_ewram_source_instr),
     .debug_irq_pending_bits(gba_debug_irq_pending_bits)
 );
+`ifdef GBK_FRAME_COUNTER
+// The guest reset is a host-clock signal; release it in the execution clock.
+wire gba_frame_counter_reset;
+gba_reset_sync frame_counter_reset_sync(.clk(clk_core_39936),.reset_in(gba_guest_reset),
+    .reset_out(gba_frame_counter_reset));
+wire gba_frame_counter_unlock;
+`ifdef GBK_RNG_COUNTER
+// RNG advances: the detector watches the memory map's taps and forgets its
+// generator when the game starts again.
+wire gba_rng_advance,gba_rng_back,gba_rng_seed;
+gba_rng_detector rng_detector(.clk(clk_core_39936),.unlock(gba_frame_counter_unlock),
+    .read_tap(gba_rng_read_tap),.write_tap(gba_rng_write_tap),.ram_rdata(gba_rng_ram_rdata),
+    .advance(gba_rng_advance),.back(gba_rng_back),.seed(gba_rng_seed));
+`endif
+gba_frame_counter frame_counter(.cpu_clk(clk_core_39936),.reset(gba_frame_counter_reset),
+    .pc(gba_debug_pc),.guest_line(gba_guest_line),
+`ifdef GBK_POCKET_STATE
+    .state_restore(pstate_reg_write), // only a Memory load writes guest registers
+`else
+    .state_restore(1'b0),
+`endif
+`ifdef GBK_RNG_COUNTER
+    .show_rng(gba_counter_shows[0]),.rng_advance(gba_rng_advance),.rng_back(gba_rng_back),
+    .rng_seed(gba_rng_seed),
+`else
+    .show_rng(1'b0),.rng_advance(1'b0),.rng_back(1'b0),.rng_seed(1'b0),
+`endif
+    .unlock(gba_frame_counter_unlock),
+    .video_clk(clk_core_12288),.video_bcd(gba_frame_bcd),.video_rng(gba_frame_rng));
+`endif
 
 `ifdef GBK_LEGACY_CUBE
     localparam  VID_V_BPORCH = 'd10;

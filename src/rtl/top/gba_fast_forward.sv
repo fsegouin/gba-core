@@ -11,6 +11,7 @@
 // The Pocket's Controls page can move either function to another button.
 module gba_fast_forward #(parameter integer TURBO_FRAMES=2)(
     input wire host_clk,cpu_clk,reset,in_menu,suspended,
+    input wire cancel_toggle, // host clock: drop a toggled fast-forward (frame control on)
     input wire hold_button,  // Fast-forward: X unless remapped on the Pocket
     input wire turbo_button, // Turbo: Y unless remapped
     input wire frame_start,  // video clock; one displayed frame per pulse
@@ -46,17 +47,21 @@ module gba_fast_forward #(parameter integer TURBO_FRAMES=2)(
     end
     wire forward_button=hold_button;
     wire repeat_button=turbo_button;
-    reg forward_previous=0,forward_toggled=0,forward_wanted=0;
+    reg forward_previous=0,forward_toggled=0,forward_wanted=0,forward_request=0;
     reg repeat_previous=0,repeat_phase=0;
     reg [$clog2(TURBO_FRAMES+1)-1:0] repeat_count=0;
     (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] frame_sync=0;
     wire frame_tick=frame_sync[1] && !frame_sync[2];
     always @(posedge host_clk)begin
         forward_previous<=forward_button;
-        // A toggle starts off and is dropped when the mode changes.
-        if(menu_mode!=2)forward_toggled<=0;
+        // A toggle starts off and is dropped when the mode changes, or while
+        // frame control owns the button, so turning that off never resumes it.
+        if(menu_mode!=2 || cancel_toggle)forward_toggled<=0;
         else if(forward_button && !forward_previous && !in_menu)forward_toggled<=!forward_toggled;
         forward_wanted<=menu_mode==1 || (menu_mode==2 ? forward_toggled : forward_button);
+        // One register in front of the synchronizer: no combinational glitch
+        // between independent host terms can be sampled.
+        forward_request<=forward_wanted && !in_menu && !suspended;
         frame_sync<={frame_sync[1:0],frame_start};
         repeat_previous<=repeat_button;
         if(repeat_button && !repeat_previous)begin repeat_phase<=1;repeat_count<=0;end
@@ -76,24 +81,26 @@ module gba_fast_forward #(parameter integer TURBO_FRAMES=2)(
     // three stages like the request; all intermediate codes are bounded rates.
     (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] speed_low_sync,speed_high_sync;
     assign speed={speed_high_sync[2],speed_low_sync[2]};
-    reg previous_active;
+    reg realign_pulse;
     assign active=request_sync[2];
     // A one-clock synthetic STOP uses the proven frozen-raster handshake to
-    // reacquire normal scanout phase after any accelerated interval.
-    assign realign=previous_active && !active;
+    // reacquire normal scanout phase after any accelerated interval. It is
+    // registered (the falling edge of active, in the same clock) so the guest
+    // pause it joins stays a single LUT of registers.
+    assign realign=realign_pulse;
     wire cpu_reset;
     gba_reset_sync cpu_reset_sync(.clk(cpu_clk),.reset_in(reset),.reset_out(cpu_reset));
     always @(posedge cpu_clk)begin
         if(cpu_reset)begin
-            request_sync<=0;previous_active<=0;mute_sync<=0;
+            request_sync<=0;realign_pulse<=0;mute_sync<=0;
             speed_low_sync<=3'b111;speed_high_sync<=0;
         end
         else begin
-            request_sync<={request_sync[1:0],forward_wanted && !in_menu && !suspended};
+            request_sync<={request_sync[1:0],forward_request};
             mute_sync<={mute_sync[1:0],menu_mute};
             speed_low_sync<={speed_low_sync[1:0],menu_speed[0]};
             speed_high_sync<={speed_high_sync[1:0],menu_speed[1]};
-            previous_active<=active;
+            realign_pulse<=active && !request_sync[1];
         end
     end
 endmodule

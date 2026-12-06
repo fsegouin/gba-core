@@ -42,6 +42,11 @@ module gba_bus #(
     output wire state_bulk_ready,state_bulk_response,state_bulk_error,state_bulk_busy,
     output wire [31:0] state_bulk_rdata,
 `endif
+`ifdef GBK_RNG_COUNTER
+    output wire [6:0] rng_read_tap,   // execution clock: RNG advance counter taps
+    output wire [50:0] rng_write_tap,
+    output wire [31:0] rng_ram_rdata,
+`endif
     output wire guest_stopped,
     output wire raw_stopped,
     output wire [16:0] display_position,
@@ -458,6 +463,9 @@ module gba_bus #(
         .wdata(cpu_wdata), .rdata(mem_rdata), .ready(mem_ready),
 `endif
         .cart_req, .cart_addr, .cart_streaming, .cart_rdata, .cart_ready,
+`ifdef GBK_RNG_COUNTER
+        .cpu_code(timing_code),.rng_read_tap,.rng_write_tap,.rng_ram_rdata,
+`endif
 `ifdef GBK_GAMEPAK_NATIVE_BUS
         .native_cart,.cart_write,.cart_size,.cart_wdata,
 `endif

@@ -788,6 +788,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_system_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_stop_resync.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_reset_sync.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_fast_forward.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_frame_control.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_startup_reset.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/top/gba_cycle_scheduler.sv
 set_global_assignment -name SDC_FILE core/core_constraints.sdc
@@ -818,6 +819,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/serial/gba_serial.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_playtime_clock.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_playtime_format.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_playtime_host.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_frame_counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/overlay/gba_rng_detector.sv
 
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_rtc_elapsed_rebase.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/memory/gba_rtc_persistence_engine.sv
@@ -853,7 +856,16 @@ set_global_assignment -name VERILOG_MACRO GBK_EEPROM
 
 set_global_assignment -name VERILOG_MACRO GBK_PLAYTIME
 
+# Emulated frame counter overlay; it draws through the GBK_PLAYTIME overlay.
+set_global_assignment -name VERILOG_MACRO GBK_FRAME_COUNTER
+
+# Frame counter mode that counts random number generator advances (needs GBK_FRAME_COUNTER).
+set_global_assignment -name VERILOG_MACRO GBK_RNG_COUNTER
+
 set_global_assignment -name VERILOG_MACRO GBK_FAST_FORWARD
+
+# Frame control: step one frame per X press with input latching (needs fast-forward).
+set_global_assignment -name VERILOG_MACRO GBK_FRAME_CONTROL
 
 set_global_assignment -name VERILOG_MACRO GBK_GAMEPAK_PREFETCH
 

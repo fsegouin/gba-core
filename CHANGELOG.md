@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+A frame counter overlay with an RNG advance mode, and frame-by-frame play.
+
+- **Frame counter**: a new core setting shows how many frames the game has
+  run since it last started, in the bottom left or bottom right corner (Off
+  by default). It restarts at 0 when the game starts, including an in-game
+  soft reset (Start+Select+A+B), a core reset and Play Cartridge. It counts
+  the game's own frames, so it runs faster during fast-forward and stands
+  still whenever the game is paused. It goes up to 99999999 (about 465
+  hours) and stops there.
+- **Shares a corner**: with the clock or playtime overlay in the same corner,
+  the frame counter sits directly above it, in the same style.
+- **Memories**: loading a Memory, or waking from sleep, restarts the count at
+  0, because Memories have no room to store it. Existing Memories load as
+  before.
+- **RNG advances**: a new Counter shows setting (Frames by default) switches
+  the frame counter to "R" and the number of random number generator
+  advances since the game last seeded it, for RNG manipulation in Pokémon
+  Ruby, Sapphire, Emerald, FireRed and LeafGreen. The core recognises the
+  generator by its arithmetic, in any language or revision, and counts every
+  call the game makes to it, not just one per frame. Both counts always run,
+  so switching shows the right number at once; the advance count follows the
+  frame counter's start, pause and Memories rules and restarts at 0 at each
+  new seed. After a Memory load it counts the advances since the load, not
+  since the seed.
+- **Frame control**: a new setting (off by default) freezes the game on each
+  frame. X advances exactly one frame per press, and holding Y runs at
+  normal speed until you let go. Every button pressed while frozen, even if
+  let go again, is held for the next frame together with any button still
+  held, whether that frame is reached with X or with Y. The
+  game is silent while frozen, keeps showing the last complete frame, and
+  Memories and sleep work as usual. Fast-forward and turbo are off while it
+  is on, and the Controls menu now lists the buttons as Fast-forward/Step and
+  Turbo/Run.
+
 ## 0.4.0 — 2026-12-04
 
 Picture shape settings, fast-forward modes and a turbo button.

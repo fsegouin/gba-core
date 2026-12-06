@@ -8,6 +8,9 @@ module gba_playtime_overlay_tb #(parameter bit LOADING=0);
     reg wall_valid=1;
     reg [15:0] wall_hhmm=16'h1234;
     reg [27:0] session_hhmm=28'h0000102,total_hhmm=28'h1230345;
+    reg [1:0] frame_corner=0; // frame counter off; gba_frame_counter_tb covers it
+    reg [31:0] frame_bcd=0;
+    reg frame_rng=0;
     reg loading=0,load_failed=0,load_missing=0;
     reg [7:0] load_progress=0;
     wire [23:0] rgb;

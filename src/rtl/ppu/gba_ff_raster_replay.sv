@@ -21,10 +21,18 @@
 // guest rewrites the entry being drawn, the rest of that line shows the same
 // line of the newer guest frame; a write in the very clock of a read can
 // corrupt that one read.
+//
+// A frozen guest (frame control) is redrawn from the same records, but only
+// once they hold one whole frame, lines 0 to 159, recorded since the last
+// reset or Memory load. Until then, after a load moved the guest or replaced
+// its registers, the records belong to no frame and the live registers are
+// drawn instead.
 module gba_ff_raster_replay #(parameter integer WIDTH=176, parameter integer REPLAY_DOT=254) (
     input wire cpu_clk,cpu_reset,
     input wire [7:0] guest_line,
     input wire accelerated, // cpu_clk: fast-forward or its release realignment
+    input wire frozen,      // cpu_clk: frame control's freeze
+    input wire restore,     // cpu_clk: a Memory load is writing guest registers
     input wire [WIDTH-1:0] live, // cpu_clk registers
     input wire video_clk,video_reset,
     input wire [16:0] host_position, // {line, dot}, video_clk
@@ -32,13 +40,19 @@ module gba_ff_raster_replay #(parameter integer WIDTH=176, parameter integer REP
 );
 
     // One entry per visible guest line, written as the line begins: the
-    // frame reload and the previous line's step have landed by then.
+    // frame reload and the previous line's step have landed by then. The
+    // guest leaves reset at the start of line 0, which is recorded too.
     (* ramstyle = "M10K, no_rw_check" *) reg [WIDTH-1:0] lines[0:255];
-    reg [7:0] guest_line_previous=0;
+    reg [7:0] guest_line_previous=8'hff;
+    wire line_start=!cpu_reset && guest_line!=guest_line_previous;
+    reg top_recorded=0,frame_recorded=0;
     always @(posedge cpu_clk) begin
-        guest_line_previous<=cpu_reset ? 8'd0 : guest_line;
-        if(!cpu_reset && guest_line!=guest_line_previous && guest_line<8'd160)
+        guest_line_previous<=cpu_reset ? 8'hff : guest_line;
+        if(line_start && guest_line<8'd160)
             lines[guest_line]<=live;
+        if(cpu_reset || restore) begin top_recorded<=0;frame_recorded<=0;end
+        else if(line_start && guest_line==8'd0) top_recorded<=1;
+        else if(line_start && guest_line==8'd159 && top_recorded) frame_recorded<=1;
     end
 
     wire [7:0] host_line=host_position[16:9];
@@ -47,7 +61,7 @@ module gba_ff_raster_replay #(parameter integer WIDTH=176, parameter integer REP
     wire [7:0] read_line=host_dot>=9'(REPLAY_DOT) ? (host_line>=8'd227 ? 8'd0 : host_line+1'b1) : host_line;
     reg [WIDTH-1:0] read_data;
     reg accelerated_cpu=0;
-    always @(posedge cpu_clk) accelerated_cpu<=cpu_reset ? 1'b0 : accelerated;
+    always @(posedge cpu_clk) accelerated_cpu<=cpu_reset ? 1'b0 : accelerated || (frozen && frame_recorded);
     (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
     reg [1:0] accelerated_sync;
     reg use_replay;

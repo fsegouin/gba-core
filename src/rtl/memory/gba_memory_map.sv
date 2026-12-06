@@ -91,6 +91,13 @@ module gba_memory_map #(
     input  logic [31:0] wdata,
     output logic [31:0] rdata,
     output logic        ready,
+`ifdef GBK_RNG_COUNTER
+    input  wire         cpu_code,      // the request is an instruction fetch
+    // RNG advance counter taps; gba_rng_detector decodes them.
+    output reg  [6:0]   rng_read_tap=0,  // registered CPU port handshake
+    output reg  [50:0]  rng_write_tap=0, // registered IWRAM port and state hold
+    output wire [31:0]  rng_ram_rdata,   // the IWRAM read port's output register
+`endif
     output logic        cart_req,
     output logic [31:0] cart_addr,
 `ifdef GBK_GAMEPAK_NATIVE_BUS
@@ -1305,6 +1312,30 @@ module gba_memory_map #(
     assign debug_irq_vector_write_status = 16'b0;
     assign debug_probe_iwram_index = 13'b0;
     assign debug_probe_iwram_rdata = 32'b0;
+`endif
+`ifdef GBK_RNG_COUNTER
+`ifdef GBK_POCKET
+    // RNG advance counter taps: plain register copies of existing nets, so the
+    // bus and RAM paths only gain a register load. The physical IWRAM port
+    // carries every CPU, DMA and state machine store with its byte lanes, and
+    // on a CPU read completion its address is the read's word (DMA, which
+    // owns the port otherwise, holds the CPU off). The word read leaves the
+    // RAM's own output register two clocks later, so read data needs no copy.
+    // Read: {req, write, ready, fetch, size, IWRAM address}.
+    // Write: {state hold, write, word index, byte enables, lane-aligned data}.
+`ifdef GBK_SAVESTATE
+    wire rng_tap_hold=state_frozen;
+`else
+    wire rng_tap_hold=1'b0;
+`endif
+    always_ff @(posedge clk) begin
+        rng_read_tap<={req,write,ready,cpu_code,size,hit_iwram};
+        rng_write_tap<={rng_tap_hold,iwram_ram_write,iwram_ram_addr,iwram_ram_byteena,iwram_ram_wdata};
+    end
+    assign rng_ram_rdata=iwram_ram_rdata;
+`else
+    initial $error("GBK_RNG_COUNTER needs GBK_POCKET: it taps the Pocket IWRAM write port");
+`endif
 `endif
     always_ff @(posedge clk) begin
         if (reset) begin
