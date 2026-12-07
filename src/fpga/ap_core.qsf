@@ -867,6 +867,10 @@ set_global_assignment -name VERILOG_MACRO GBK_FAST_FORWARD
 # Frame control: step one frame per X press with input latching (needs fast-forward).
 set_global_assignment -name VERILOG_MACRO GBK_FRAME_CONTROL
 
+# RNG jump: run the generator forward to a target advance while frame control
+# holds the game (needs GBK_RNG_COUNTER, GBK_FRAME_CONTROL and GBK_SAVESTATE).
+set_global_assignment -name VERILOG_MACRO GBK_RNG_JUMP
+
 set_global_assignment -name VERILOG_MACRO GBK_GAMEPAK_PREFETCH
 
 set_global_assignment -name VERILOG_MACRO GBK_DMA_WORD_REUSE

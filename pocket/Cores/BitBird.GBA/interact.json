@@ -236,33 +236,64 @@
             "value": 0
           },
           {
-            "name": "Bottom left",
+            "name": "Frames, left",
             "value": 1
           },
           {
-            "name": "Bottom right",
+            "name": "Frames, right",
             "value": 2
+          },
+          {
+            "name": "RNG, left",
+            "value": 3
+          },
+          {
+            "name": "RNG, right",
+            "value": 4
           }
         ]
       },
       {
-        "id": 270,
-        "name": "Counter shows",
-        "type": "list",
+        "id": 271,
+        "name": "RNG target x1000",
+        "type": "slider_u32",
         "enabled": true,
         "persist": true,
+        "writeonly": true,
         "defaultval": 0,
         "address": "0x1000003C",
-        "options": [
-          {
-            "name": "Frames",
-            "value": 0
-          },
-          {
-            "name": "RNG advances",
-            "value": 1
-          }
-        ]
+        "graphical": {
+          "signed": false,
+          "min": 0,
+          "max": 999,
+          "adjust_small": 1,
+          "adjust_large": 100
+        }
+      },
+      {
+        "id": 272,
+        "name": "RNG target +",
+        "type": "slider_u32",
+        "enabled": true,
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 0,
+        "address": "0x10000040",
+        "graphical": {
+          "signed": false,
+          "min": 0,
+          "max": 999,
+          "adjust_small": 1,
+          "adjust_large": 100
+        }
+      },
+      {
+        "id": 273,
+        "name": "Jump to RNG target",
+        "type": "action",
+        "enabled": true,
+        "address": "0x10000044",
+        "value": 1
       }
     ],
     "magic": "APF_VER_1"

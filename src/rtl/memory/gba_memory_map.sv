@@ -97,6 +97,9 @@ module gba_memory_map #(
     output reg  [6:0]   rng_read_tap=0,  // registered CPU port handshake
     output reg  [50:0]  rng_write_tap=0, // registered IWRAM port and state hold
     output wire [31:0]  rng_ram_rdata,   // the IWRAM read port's output register
+`ifdef GBK_RNG_JUMP
+    output wire         rng_iwram_idle,  // a CPU-port store to IWRAM is written at once
+`endif
 `endif
     output logic        cart_req,
     output logic [31:0] cart_addr,
@@ -1333,6 +1336,14 @@ module gba_memory_map #(
         rng_write_tap<={rng_tap_hold,iwram_ram_write,iwram_ram_addr,iwram_ram_byteena,iwram_ram_wdata};
     end
     assign rng_ram_rdata=iwram_ram_rdata;
+`ifdef GBK_RNG_JUMP
+    // The RNG jump's store takes the IWRAM write port as a CPU store. With no
+    // DMA and no read in flight, the port's address is the CPU's and the store
+    // is written in the clock it is presented. A cartridge or EWRAM response
+    // kept for the CPU does not matter here: it waits for the CPU's own
+    // request, which a frozen guest does not make.
+    assign rng_iwram_idle=read_state==4'd0 && !dma_active;
+`endif
 `else
     initial $error("GBK_RNG_COUNTER needs GBK_POCKET: it taps the Pocket IWRAM write port");
 `endif

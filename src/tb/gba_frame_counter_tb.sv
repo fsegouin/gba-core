@@ -102,44 +102,62 @@ module gba_frame_counter_tb;
     endtask
 
     // ---------------------------------------------------------------- setting
-    reg video_reset=1,bridge_wr=0,bridge_rd=0,endian_little=0;
+    // The merged "Frame counter" list: its corner in the video clock, frames
+    // or RNG advances in the execution clock, readback in both word orders.
+    reg video_reset=1,bridge_wr=0,endian_little=0;
     reg [31:0] bridge_addr=0,bridge_wr_data=0;
     wire [31:0] bridge_rdata;
-    wire [1:0] setting_position;
-    gba_frame_counter_setting #(.ADDRESS(32'h10000034),.LAST(2'd2)) setting(.host_clk,.out_clk(video_clk),
-        .out_reset(video_reset),.bridge_wr,.bridge_rd,.bridge_endian_little(endian_little),.bridge_addr,
-        .bridge_wr_data,.bridge_rdata,.value(setting_position));
+    wire [1:0] setting_corner;
+    wire setting_rng;
+    gba_frame_counter_setting #(.ADDRESS(32'h10000034)) setting(.host_clk,.bridge_wr,
+        .bridge_endian_little(endian_little),.bridge_addr,.bridge_wr_data,.bridge_rdata,
+        .video_clk,.video_reset,.corner(setting_corner),.cpu_clk,.show_rng(setting_rng));
     task bridge_write(input [31:0] addr,data);
         @(negedge host_clk);bridge_addr=addr;bridge_wr_data=data;bridge_wr=1;
         @(negedge host_clk);bridge_wr=0;
     endtask
-    task expect_setting(input [1:0] value,input string what);
+    // `value` is the list value read back; corner and count follow from it.
+    task expect_setting(input [2:0] value,input string what);
         reg [31:0] wire_value;
-        @(negedge host_clk);bridge_addr=32'h10000034;bridge_rd=1;
-        @(negedge host_clk);bridge_rd=0;
-        wire_value=endian_little ? {6'd0,value,24'd0} : {30'd0,value};
+        reg [1:0] expected_corner;
+        @(negedge host_clk);bridge_addr=32'h10000034;
+        @(negedge host_clk);
+        wire_value=endian_little ? {5'd0,value,24'd0} : {29'd0,value};
         if(bridge_rdata!==wire_value)$fatal(1,"%s: readback %h, expected %h",what,bridge_rdata,wire_value);
+        expected_corner=value==0 ? 2'd0 : value[0] ? 2'd1 : 2'd2;
         repeat(8)@(negedge video_clk);
-        if(setting_position!==value)$fatal(1,"%s: video position %0d, expected %0d",what,setting_position,value);
+        if(setting_corner!==expected_corner)
+            $fatal(1,"%s: video corner %0d, expected %0d",what,setting_corner,expected_corner);
+        if(setting_rng!==(value>=3))$fatal(1,"%s: RNG choice %0d in the execution clock",what,setting_rng);
     endtask
     task test_setting;
         repeat(3)@(negedge video_clk);video_reset=0;
         expect_setting(0,"default off");
-        bridge_write(32'h10000034,2);expect_setting(2,"bottom right");
+        bridge_write(32'h10000034,2);expect_setting(2,"frames, bottom right");
         bridge_write(32'h10000030,1);expect_setting(2,"other address ignored");
-        bridge_write(32'h10000034,1);expect_setting(1,"bottom left");
-        bridge_write(32'h10000034,3);expect_setting(0,"out of range is off");
-        bridge_write(32'h10000034,32'h00000102);expect_setting(0,"wide value is off");
+        bridge_write(32'h10000034,1);expect_setting(1,"frames, bottom left");
+        bridge_write(32'h10000034,3);expect_setting(3,"RNG advances, bottom left");
+        bridge_write(32'h10000034,4);expect_setting(4,"RNG advances, bottom right");
+        bridge_write(32'h10000034,5);expect_setting(0,"out of range is off");
+        bridge_write(32'h10000034,4);expect_setting(4,"RNG advances, bottom right again");
+        bridge_write(32'h10000034,32'h00000103);expect_setting(0,"wide value is off");
+        bridge_write(32'h10000034,32'h80000001);expect_setting(0,"top bit set is off");
+        bridge_write(32'h10000034,0);expect_setting(0,"off");
         endian_little=1;
-        bridge_write(32'h10000034,32'h02000000);expect_setting(2,"little-endian bottom right");
-        bridge_write(32'h10000034,32'h01000000);expect_setting(1,"little-endian bottom left");
+        bridge_write(32'h10000034,32'h02000000);expect_setting(2,"little-endian frames, bottom right");
+        bridge_write(32'h10000034,32'h03000000);expect_setting(3,"little-endian RNG advances, bottom left");
+        bridge_write(32'h10000034,32'h04000000);expect_setting(4,"little-endian RNG advances, bottom right");
         bridge_write(32'h10000034,32'h00000001);expect_setting(0,"little-endian wide value");
-        bridge_write(32'h10000034,32'h01000000);expect_setting(1,"little-endian bottom left again");
-        // A video reset clears the copy; the persisted host value returns.
+        bridge_write(32'h10000034,32'h06000000);expect_setting(0,"little-endian out of range");
+        bridge_write(32'h10000034,32'h01000000);expect_setting(1,"little-endian frames, bottom left");
+        bridge_write(32'h10000034,32'h03000000);expect_setting(3,"little-endian RNG advances again");
+        // A video reset clears the corner's copy; the persisted host value
+        // returns. The execution clock's copy has no reset to lose.
         @(negedge video_clk);video_reset=1;@(negedge video_clk);
-        if(setting_position!==0)$fatal(1,"Video reset kept the position");
-        video_reset=0;expect_setting(1,"after video reset");
+        if(setting_corner!==0)$fatal(1,"Video reset kept the corner");
+        video_reset=0;expect_setting(3,"after video reset");
         endian_little=0;
+        bridge_write(32'h10000034,0);expect_setting(0,"off again");
     endtask
 
     // ---------------------------------------------------------------- overlay

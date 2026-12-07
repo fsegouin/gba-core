@@ -111,8 +111,10 @@ Clock, session time and total playtime overlays can be enabled independently,
 with six positions. They are optional and are not substitutes for the cartridge
 RTC.
 
-Frame counter (Off by default) shows, in the bottom left or bottom right
-corner, "F" and the number of frames the game has run since it last started.
+Frame counter (Off by default) shows a count in the bottom left or bottom
+right corner: "Frames, left" and "Frames, right" show "F" and the number of
+frames the game has run since it last started, "RNG, left" and "RNG, right"
+show "R" and the random number generator's advances (below).
 It holds at 0 during the BIOS logo and restarts at 0 each time the game
 starts: when you load it, after a core reset, and when the game soft-resets
 itself (Start+Select+A+B). It counts the game's own frames, about 59.73 a
@@ -121,8 +123,7 @@ is paused. It stops at 99999999, about 465 hours. Loading a Memory or waking
 from sleep also restarts it at 0. If the clock or playtime overlay is in the
 same corner, the frame counter sits directly above it.
 
-Counter shows (Frames by default) chooses what the frame counter displays.
-RNG advances shows "R" and the number of times the game's random number
+The RNG count is the number of times the game's random number
 generator has advanced since the game last seeded it, the number an RNG
 manipulation calculator works with. It is meant for Pokémon Ruby, Sapphire,
 Emerald, FireRed and LeafGreen, in any language or revision: the core
@@ -140,8 +141,40 @@ the game is paused, stops at 99999999, and restarts at 0 when a Memory is
 loaded or the Pocket wakes from sleep. After a Memory load it therefore
 counts the advances since the load, not since the seed, so it cannot be used
 to reach a target advance counted from the seed; start the game without
-loading a Memory for that. Both counts always run, so switching between
-Frames and RNG advances mid-game shows the right number at once.
+loading a Memory for that. Frames and RNG share one counter: changing
+Frame counter between a Frames option, or Off, and an RNG option while a game
+runs restarts the count at 0, and it then counts from that moment, not from
+the seed. Moving between left and right of the same kind keeps the count. To
+count the advances from the seed, choose an RNG option before starting the
+game; the setting is kept for next time. Off keeps counting frames, unseen.
+
+RNG jump moves the generator straight to a target advance instead of
+waiting for the game to reach it. It only works with an RNG option chosen
+and while Frame control has the game frozen; a jump requested at any other
+time is ignored. To use it:
+
+1. Before starting the game, set Frame counter to "RNG, left" or "RNG,
+   right", then play until the count is running (the game has called its
+   generator since it started).
+2. Work out the target. RNG tools such as PokeFinder list the advance on
+   which the Pokémon is generated, but the game generates it a little after
+   the button press, so the target is the listed advance minus an offset.
+   For the starter choice in Pokémon Emerald the offset is 2, confirmed on
+   hardware: for the Pokémon listed at advance 4978, the target is 4976.
+3. Set "RNG target x1000" to the thousands (4) and "RNG target +" to the
+   rest (976). Each goes from 0 to 999, so targets go up to 999999. The
+   Pocket keeps both for next time.
+4. Turn "Frame control" on and let the game freeze where the button will be
+   pressed (for the starter, on the confirmation).
+5. Choose "Jump to RNG target". The overlay then reads the target, R4976.
+6. Press A, then X: A is played on the next frame, as for any button pressed
+   while frozen.
+
+The jump only goes forward, from the current count to a target above it; a
+target at or below the count is ignored. Other encounters and games may need
+a different offset than 2. One trial shows it: compare the Pokémon received
+with the tool's list and shift the target by the difference. After a Memory
+load the count, and so the target, counts from the load, not from the seed.
 
 Pocket's Display Mode menu provides the enabled LCD/CRT effects; these do
 not change the GBA core's native 240x160, 3:2 output. Frame-blending controls,

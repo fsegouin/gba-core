@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // RNG advance counter: gba_rng_detector fed in the memory map's tap format,
-// counted by gba_frame_counter and selected by the "Counter shows" setting.
+// counted by gba_frame_counter when the "Frame counter" setting chooses them.
 // A bus model replays a program: the generator step's exact access pattern
 // (32-bit load, two ROM literal loads, multiply, add, 32-bit store) amid other
 // IWRAM traffic, interrupts, DMA, Memories copies and resets. The oracle is a
@@ -48,19 +48,20 @@ module gba_rng_counter_tb;
     reg [7:0] guest_line=0;
     wire unlock,advance,back,seed,video_rng;
     wire [31:0] video_bcd;
-    wire [1:0] shows;
+    wire [1:0] corner;
+    wire shows;
     // The hold bit travels in the write tap, as the memory map registers it.
     gba_rng_detector detector(.clk(cpu_clk),.unlock,.read_tap,.write_tap({hold,write_tap[49:0]}),.ram_rdata,
         .advance,.back,.seed);
     gba_frame_counter counter(.cpu_clk,.reset(counter_reset),.pc,.guest_line,.state_restore,
-        .show_rng(shows[0]),.rng_advance(advance),.rng_back(back),.rng_seed(seed),.unlock,
+        .show_rng(shows),.rng_advance(advance),.rng_back(back),.rng_seed(seed),.unlock,
         .video_clk,.video_bcd,.video_rng);
-    reg out_reset=1,bridge_wr=0,bridge_rd=0,endian_little=0;
+    reg out_reset=1,bridge_wr=0,endian_little=0;
     reg [31:0] bridge_addr=0,bridge_wr_data=0;
     wire [31:0] bridge_rdata;
-    gba_frame_counter_setting #(.ADDRESS(32'h1000003C),.LAST(2'd1)) shows_setting(.host_clk,.out_clk(cpu_clk),
-        .out_reset,.bridge_wr,.bridge_rd,.bridge_endian_little(endian_little),.bridge_addr,.bridge_wr_data,
-        .bridge_rdata,.value(shows));
+    gba_frame_counter_setting #(.ADDRESS(32'h10000034)) shows_setting(.host_clk,.bridge_wr,
+        .bridge_endian_little(endian_little),.bridge_addr,.bridge_wr_data,.bridge_rdata,
+        .video_clk,.video_reset(out_reset),.corner,.cpu_clk,.show_rng(shows));
 
     // ------------------------------------------------------------- bus model
     localparam [31:0] VAR_A=32'h03005D80,VAR_B=32'h03005D84,VAR_C=32'h03004818; // generator words
@@ -223,8 +224,8 @@ module gba_rng_counter_tb;
     task automatic expect_advances(input integer expected,input string what);
         begin
             bus_idle(6);
-            if(counter.advances!==bcd(expected))
-                $fatal(1,"%s: %0d advances counted, expected %0d",what,decimal(counter.advances),expected);
+            if(!counter.mode || counter.count!==bcd(expected))
+                $fatal(1,"%s: %0d advances counted (mode %0d), expected %0d",what,decimal(counter.count),counter.mode,expected);
             checks=checks+1;
         end
     endtask
@@ -261,15 +262,16 @@ module gba_rng_counter_tb;
             @(negedge host_clk);bridge_wr=0;
         end
     endtask
-    task automatic expect_setting(input bit value,input string what);
+    // `value` is the list value read back; RNG advances for 3 and 4.
+    task automatic expect_setting(input [2:0] value,input string what);
         reg [31:0] wire_value;
         begin
-            @(negedge host_clk);bridge_addr=32'h1000003C;bridge_rd=1;
-            @(negedge host_clk);bridge_rd=0;
-            wire_value=endian_little ? {7'd0,value,24'd0} : {31'd0,value};
+            @(negedge host_clk);bridge_addr=32'h10000034;
+            @(negedge host_clk);
+            wire_value=endian_little ? {5'd0,value,24'd0} : {29'd0,value};
             if(bridge_rdata!==wire_value)$fatal(1,"%s: readback %h, expected %h",what,bridge_rdata,wire_value);
             repeat(8)@(negedge cpu_clk);
-            if(shows!=={1'b0,value})$fatal(1,"%s: setting %0d in the execution clock, expected %0d",what,shows,value);
+            if(shows!==(value>=3))$fatal(1,"%s: RNG choice %0d in the execution clock",what,shows);
             checks=checks+1;
         end
     endtask
@@ -310,23 +312,26 @@ module gba_rng_counter_tb;
             expect_advances(0,"Memory image loaded");
         end
     endtask
-    reg [31:0] seed_a,value,count_before;
+    reg [31:0] seed_a,value;
     integer steps_before;
     initial begin
         bus_idle(4);counter_reset=0;out_reset=0;
         // ------------------------------------------------ the setting
-        expect_setting(0,"Counter shows defaults to frames");
-        bridge_write(32'h1000003C,1);expect_setting(1,"RNG advances");
-        bridge_write(32'h10000038,0);expect_setting(1,"other address ignored");
-        bridge_write(32'h1000003C,2);expect_setting(0,"out of range is frames");
-        bridge_write(32'h1000003C,32'h00000101);expect_setting(0,"wide value is frames");
+        expect_setting(0,"Frame counter defaults to off");
+        bridge_write(32'h10000034,3);expect_setting(3,"RNG advances, left");
+        bridge_write(32'h10000038,0);expect_setting(3,"other address ignored");
+        bridge_write(32'h10000034,2);expect_setting(2,"frames, right");
+        bridge_write(32'h10000034,4);expect_setting(4,"RNG advances, right");
+        bridge_write(32'h10000034,7);expect_setting(0,"out of range is off");
+        bridge_write(32'h10000034,32'h00000103);expect_setting(0,"wide value is off");
         endian_little=1;
-        bridge_write(32'h1000003C,32'h01000000);expect_setting(1,"little-endian RNG advances");
-        bridge_write(32'h1000003C,32'h00000001);expect_setting(0,"little-endian wide value");
-        bridge_write(32'h1000003C,32'h01000000);expect_setting(1,"little-endian RNG advances again");
+        bridge_write(32'h10000034,32'h03000000);expect_setting(3,"little-endian RNG advances");
+        bridge_write(32'h10000034,32'h00000003);expect_setting(0,"little-endian wide value");
+        bridge_write(32'h10000034,32'h04000000);expect_setting(4,"little-endian RNG advances again");
+        // The execution clock's copy has no reset: a video reset leaves it.
         @(negedge cpu_clk);out_reset=1;@(negedge cpu_clk);
-        if(shows!==0)$fatal(1,"Reset kept the setting");
-        out_reset=0;expect_setting(1,"setting after a core reset");
+        if(shows!==1)$fatal(1,"Video reset changed the count choice");
+        out_reset=0;expect_setting(4,"setting after a video reset");
 
         // ------------------------------------------------ BIOS, entry, Emerald
         // Generator-like activity before the entry point is not counted.
@@ -358,7 +363,6 @@ module gba_rng_counter_tb;
         expect_from(0,VAR_A,"step inside a step");
         // Two interrupt steps inside a main-loop step: the late store puts the
         // generator back one step, and the count follows it down.
-        count_before=counter.count;
         value=iwram[VAR_A[14:2]];
         generator_step(VAR_A,0,4,2);
         if(lcg_distance(value,iwram[VAR_A[14:2]],2)!=1)$fatal(1,"double step model");
@@ -382,8 +386,6 @@ module gba_rng_counter_tb;
             step_store(VAR_A,0,value);
         end
         expect_from(0,VAR_A,"nested race");
-        if(counter.count!==count_before)$fatal(1,"a step back moved the frame count");
-        checks=checks+1;
         // A store repeated while the bus waits is one step.
         cpu_read(VAR_A,2,0,0,value);bus_idle(8);cpu_write(VAR_A,lcg(value),2,4);
         expect_from(0,VAR_A,"stalled store");
@@ -391,7 +393,7 @@ module gba_rng_counter_tb;
         repeat(3)generator_step(VAR_A,1,0,0);
         expect_from(0,VAR_A,"code in IWRAM");
         // The guest pauses: no bus activity, nothing moves.
-        steps_before=decimal(counter.advances);
+        steps_before=decimal(counter.count);
         bus_idle(5000);
         expect_advances(steps_before,"paused guest");
 
@@ -409,18 +411,29 @@ module gba_rng_counter_tb;
         // Storing the value already there is not a new seed.
         cpu_write(VAR_A,iwram[VAR_A[14:2]],2,1);
         expect_from(seed_a,VAR_A,"same value stored again");
-        // Byte and halfword stores give the word a new value: a new seed, and
-        // the next step counts from the merged value.
+        // Byte and halfword stores give the word a new value: a new seed that
+        // also releases the lock; the next step finds the generator again
+        // and counts from the value it loads.
         cpu_write(VAR_A+1,32'h000000A5,0,1);
         seed_a=iwram[VAR_A[14:2]];
         expect_advances(0,"byte store");
+        expect_locked(0,VAR_A,"byte store releases the lock");
         generator_step(VAR_A,0,0,0);
+        expect_locked(1,VAR_A,"step after a byte store locks again");
         expect_from(seed_a,VAR_A,"step after a byte store");
         cpu_write(VAR_A+2,32'h00005AA5,1,1);
         seed_a=iwram[VAR_A[14:2]];
         expect_advances(0,"halfword store");
+        expect_locked(0,VAR_A,"halfword store releases the lock");
         repeat(2)generator_step(VAR_A,0,0,0);
         expect_from(seed_a,VAR_A,"steps after a halfword store");
+        // The same value stored again in one byte still releases the lock.
+        cpu_write(VAR_A,{24'd0,iwram[VAR_A[14:2]][7:0]},0,1);
+        expect_advances(0,"unchanged byte store");
+        expect_locked(0,VAR_A,"unchanged byte store releases the lock");
+        seed_a=iwram[VAR_A[14:2]];
+        generator_step(VAR_A,0,0,0);
+        expect_from(seed_a,VAR_A,"step after an unchanged byte store");
         // DMA into the word: a new value is a seed, the next value is a step.
         seed_a=32'h0BADCAFE;dma_write(VAR_A,seed_a,2);
         expect_advances(0,"DMA seed");
@@ -605,26 +618,37 @@ module gba_rng_counter_tb;
         if(lcg_distance(0,iwram[VAR_A[14:2]],20000)<3000)$fatal(1,"long run too short");
 
         // ------------------------------------------------ count limits
-        @(negedge cpu_clk);counter.advances=32'h00000009;
+        @(negedge cpu_clk);counter.count=32'h00000009;
         generator_step(VAR_A,0,0,0);expect_advances(10,"carry into tens");
-        @(negedge cpu_clk);counter.advances=32'h99999998;
+        @(negedge cpu_clk);counter.count=32'h99999998;
         generator_step(VAR_A,0,0,0);expect_advances(99999999,"maximum");
         generator_step(VAR_A,0,0,0);expect_advances(99999999,"saturated");
         generator_step(VAR_A,0,0,2);expect_advances(99999999,"no step back once saturated");
         cpu_write(VAR_A,32'h00000001,2,1);expect_advances(0,"seed after saturation");
 
         // ------------------------------------------------ choosing the count
+        // One count: of RNG advances or of frames, as chosen. A change
+        // restarts it at 0; the detector keeps its lock either way.
         enter_cartridge();ram_clear();
         repeat(3)begin guest_frames(1);generator_step(VAR_A,0,0,0);generator_step(VAR_A,0,0,0);end
-        expect_advances(6,"both counts run");
-        if(counter.count!==32'h3)$fatal(1,"frame count %h",counter.count);
+        expect_advances(6,"frames are not counted with RNG chosen");
         expect_video(32'h6,1,"RNG advances selected");
-        bridge_write(32'h1000003C,32'h00000000);
-        expect_video(32'h3,0,"frames selected: the frame count, at once");
+        bridge_write(32'h10000034,32'h02000000);
+        expect_video(32'h0,0,"frames selected: the count restarts");
         generator_step(VAR_A,0,0,0);guest_frames(2);
-        expect_video(32'h5,0,"frames keep counting");
-        bridge_write(32'h1000003C,32'h01000000);
-        expect_video(32'h7,1,"advances counted while frames were shown");
+        expect_video(32'h2,0,"frames counted, advances not");
+        // A seed does not clear the frame count.
+        cpu_write(VAR_A,32'h00ABCDEF,2,1);bus_idle(6);
+        if(counter.mode || counter.count!==32'h2)$fatal(1,"a seed moved the frame count: %h",counter.count);
+        repeat(2)generator_step(VAR_A,0,0,0);
+        expect_locked(1,VAR_A,"lock kept while frames are counted");
+        bridge_write(32'h10000034,32'h00000000);
+        guest_frames(1);
+        if(counter.mode || counter.count!==32'h3)$fatal(1,"Off counts frames: mode %0d count %h",counter.mode,counter.count);
+        bridge_write(32'h10000034,32'h04000000);
+        expect_video(32'h0,1,"RNG chosen again: the count restarts");
+        generator_step(VAR_A,0,0,0);generator_step(VAR_A,0,0,0);
+        expect_advances(2,"advances counted from the change");
         $display("PASS: RNG advance counter: lock, %0d count checks against the generator model, raced calls and steps back, seeds, partial and DMA stores, second generator, Memories, restarts, limits and the setting",checks);
         $finish;
     end

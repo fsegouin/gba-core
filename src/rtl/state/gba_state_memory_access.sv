@@ -1,8 +1,24 @@
 // Exclusive state transactions reuse the ordinary CPU-side memory-map port.
 // No shadow memory or extra physical RAM ports. The whole-machine coordinator
 // must freeze all guest writers first; held is an acknowledgement, not a request.
+//
+// RNG jump (GBK_RNG_JUMP): one more writer, the frame counter, stores the
+// detector's value into its IWRAM word while frame control holds the guest
+// (not held: that freeze is not a Memories park). It shares this port's
+// registered address and data, so the CPU-facing muxes are unchanged and the
+// memory map sees an ordinary full-word CPU store: the RAM write, the IWRAM
+// cache invalidation and the RNG taps all follow from that. It is taken only
+// with the IWRAM port free (no DMA, no CPU read in flight), and it is not a
+// state transaction: it ends without a response.
 module gba_state_memory_access(
     input wire clk,reset,held,
+`ifdef GBK_RNG_JUMP
+    input wire jump_write,         // store jump_data into IWRAM word jump_index
+    input wire [12:0] jump_index,
+    input wire [31:0] jump_data,
+    input wire memory_idle,        // the memory map would write an IWRAM store at once
+    output wire jump_done,         // the store has reached the memory map
+`endif
     input wire state_valid,state_write,
     input wire [31:0] state_addr,state_wdata,
     output wire state_ready,state_response,state_error,busy,
@@ -45,6 +61,13 @@ module gba_state_memory_access(
     assign memory_size=phase==ACCESS ? 2'd2 : cpu_size;
     assign cpu_ready=phase==IDLE && !held && memory_ready;
     assign cpu_rdata=memory_rdata;
+`ifdef GBK_RNG_JUMP
+    // The jump's store, while ACCESS: a state transaction waiting at the
+    // same time goes first.
+    reg jump_access=0;
+    wire jump_accept=jump_write && phase==IDLE && !held && !cpu_req && !state_valid && memory_idle;
+    assign jump_done=phase==ACCESS && jump_access && memory_ready;
+`endif
     always @(posedge clk)begin
         if(reset)begin phase<=IDLE;accepted_write<=0;accepted_addr<=0;accepted_wdata<=0;result<=0;error<=0;end
         else case(phase)
@@ -55,9 +78,21 @@ module gba_state_memory_access(
                     accepted_write<=state_write;accepted_addr<=state_addr;accepted_wdata<=state_wdata;phase<=ACCESS;
                 end
             end
+`ifdef GBK_RNG_JUMP
+            else if(jump_accept)begin
+                accepted_write<=1;accepted_addr<={8'h03,9'd0,jump_index,2'd0};accepted_wdata<=jump_data;phase<=ACCESS;
+            end
+            ACCESS:if(memory_ready)begin result<=memory_rdata;phase<=jump_access ? IDLE : REPLY;end
+`else
             ACCESS:if(memory_ready)begin result<=memory_rdata;phase<=REPLY;end
+`endif
             REPLY:if(state_response_ready)phase<=IDLE;
             default:begin phase<=REPLY;error<=1;end
         endcase
     end
+`ifdef GBK_RNG_JUMP
+    always @(posedge clk)
+        if(reset)jump_access<=0;
+        else if(phase==IDLE)jump_access<=jump_accept;
+`endif
 endmodule

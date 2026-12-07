@@ -47,6 +47,15 @@ module gba_bus #(
     output wire [50:0] rng_write_tap,
     output wire [31:0] rng_ram_rdata,
 `endif
+`ifdef GBK_RNG_JUMP
+    // Execution clock: the RNG jump's store of the detector's value into its
+    // IWRAM word, through the state port (gba_state_memory_access).
+    input wire rng_jump_write,
+    input wire [12:0] rng_jump_index,
+    input wire [31:0] rng_jump_value,
+    output wire rng_jump_done,
+    output wire rng_jump_idle,        // the store would be written at once
+`endif
     output wire guest_stopped,
     output wire raw_stopped,
     output wire [16:0] display_position,
@@ -412,6 +421,10 @@ module gba_bus #(
     wire [1:0] state_map_size;
     wire [31:0] state_map_addr,state_map_wdata,state_map_rdata;
     gba_state_memory_access state_ram_access(.clk,.reset,.held(state_access),
+`ifdef GBK_RNG_JUMP
+        .jump_write(rng_jump_write),.jump_index(rng_jump_index),.jump_data(rng_jump_value),
+        .memory_idle(rng_jump_idle),.jump_done(rng_jump_done),
+`endif
         .state_valid(state_bulk_valid),.state_write(state_bulk_write),.state_addr(state_bulk_addr),.state_wdata(state_bulk_wdata),
         .state_ready(state_bulk_ready),.state_response(state_bulk_response),.state_error(state_bulk_error),
         .busy(state_bulk_busy),.state_rdata(state_bulk_rdata),.state_response_ready(state_bulk_response_ready),
@@ -465,6 +478,9 @@ module gba_bus #(
         .cart_req, .cart_addr, .cart_streaming, .cart_rdata, .cart_ready,
 `ifdef GBK_RNG_COUNTER
         .cpu_code(timing_code),.rng_read_tap,.rng_write_tap,.rng_ram_rdata,
+`ifdef GBK_RNG_JUMP
+        .rng_iwram_idle(rng_jump_idle),
+`endif
 `endif
 `ifdef GBK_GAMEPAK_NATIVE_BUS
         .native_cart,.cart_write,.cart_size,.cart_wdata,

@@ -6,10 +6,12 @@
 // does. Covers freeze, single steps, long holds, menu presses, run on Y, key
 // collection and stability, disable, reset and a Memories save/load. Presses
 // collected while frozen play for the next frame whether X or Y leaves it.
+// With GBK_RNG_JUMP: while an RNG jump runs, a step, a run and the setting
+// turned off all wait for it, then take effect; guest_frozen is the freeze.
 // Run: verilator --binary --timing -Wno-fatal +define+GBK_FRAME_CONTROL
 //      --top-module gba_frame_control_tb src/tb/gba_frame_control_tb.sv
 //      src/rtl/top/gba_frame_control.sv src/rtl/top/gba_stop_resync.sv
-//      src/rtl/top/gba_reset_sync.sv
+//      src/rtl/top/gba_reset_sync.sv (RNG jump: add +define+GBK_RNG_JUMP)
 module gba_frame_control_tb;
     localparam integer FRAME_TICKS=280896,LINE_TICKS=1232;
     localparam integer FRAME_CLOCKS=FRAME_TICKS*4875/2048+1;   // execution clocks
@@ -28,6 +30,20 @@ module gba_frame_control_tb;
     reg state_request=0,state_hold=0;
     wire [9:0] guest_keys;
     wire pause;
+`ifdef GBK_RNG_JUMP
+    reg jumping=0;
+    wire guest_frozen;
+    // Frozen for `frames` with a jump running: nothing may move.
+    task automatic expect_held(input real frames,input string where);
+        reg [16:0] position;
+        begin
+            position=guest_position;
+            wait_frames(frames);
+            if(!(pause && dut.hold && guest_frozen) || guest_position!==position)
+                fail({where,": the freeze did not wait for the jump"});
+        end
+    endtask
+`endif
 
     // Guest raster: GBA cycles from the scheduler ratio, frozen by the pause
     // or a parked Memories copy, as the memory map's display counter is.
@@ -66,6 +82,9 @@ module gba_frame_control_tb;
     gba_frame_control dut(.host_clk,.cpu_clk,.video_clk,.reset,.in_menu,.step_button,.run_button,
         .keys_in(~pressed),.bridge_wr,.bridge_rd,.endian_little(1'b1),.bridge_addr,.bridge_wdata,
         .bridge_rdata,.enabled,.state_request,.state_hold,.guest_position,.host_position,
+`ifdef GBK_RNG_JUMP
+        .jumping,.guest_frozen,
+`endif
         .guest_keys,.pause);
 
     integer errors=0;
@@ -359,6 +378,37 @@ module gba_frame_control_tb;
         @(negedge cpu_clk);reset=0;
         expect_frozen("after reset");
 
+`ifdef GBK_RNG_JUMP
+        // A step, a run and the setting turned off each wait for a jump.
+        if(!guest_frozen) fail("guest_frozen low while frozen");
+        @(negedge cpu_clk);jumping=1;
+        tap_step(0.02);
+        expect_held(2.0,"step during a jump");
+        start_ticks=ticks;
+        @(negedge cpu_clk);jumping=0;
+        wait(!pause);
+        if(guest_frozen) fail("guest_frozen high while running");
+        expect_frozen("step after a jump");
+        if(ticks-start_ticks<FRAME_TICKS-1 || ticks-start_ticks>FRAME_TICKS+1) fail("the waiting step is not one frame");
+        @(negedge cpu_clk);jumping=1;
+        run_button=1;
+        expect_held(1.5,"run during a jump");
+        @(negedge cpu_clk);jumping=0;
+        wait(!pause);
+        wait_frames(1.5);
+        if(pause) fail("froze with Y held after a jump");
+        run_button=0;
+        expect_frozen("after a run that waited");
+        @(negedge cpu_clk);jumping=1;
+        host_write(32'h10000038,0);
+        expect_held(1.5,"setting off during a jump");
+        @(negedge cpu_clk);jumping=0;
+        wait(!pause);
+        wait_frames(1.0);
+        if(pause) fail("frozen after the setting was turned off");
+        host_write(32'h10000038,1);
+        expect_frozen("on again after a jump");
+`endif
         // Turning the setting off resumes normal play.
         pressed=10'h040;
         host_write(32'h10000038,0);

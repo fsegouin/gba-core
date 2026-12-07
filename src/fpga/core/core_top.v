@@ -1308,10 +1308,6 @@ always @(*) begin
         if(bridge_addr==32'h10000034) bridge_rd_data <= gba_frame_counter_rdata;
         else
 `endif
-`ifdef GBK_RNG_COUNTER
-        if(bridge_addr==32'h1000003C) bridge_rd_data <= gba_counter_shows_rdata;
-        else
-`endif
 `ifdef GBK_FAST_FORWARD
         if(bridge_addr==32'h10000010 || bridge_addr==32'h10000014 || bridge_addr==32'h10000018 ||
             bridge_addr==32'h10000028) bridge_rd_data <= gba_fast_forward_rdata;
@@ -1355,9 +1351,15 @@ assign gba_log_data = 0;
     wire            reset_n;                // driven by host commands, can be used as core-wide reset
     // reset_n is a bridge-clock register. Release it in each core clock
     // through a synchronizer before it reaches logic in that domain.
-    wire core_video_reset,core_cpu_reset;
+    wire core_video_reset;
     gba_reset_sync core_video_reset_sync(.clk(clk_core_12288),.reset_in(~reset_n),.reset_out(core_video_reset));
+`ifdef GBK_DIAGNOSTIC
+`ifdef GBK_DEEP_DIAGNOSTIC
+    // Only the deep diagnostic logging runs from this one.
+    wire core_cpu_reset;
     gba_reset_sync core_cpu_reset_sync(.clk(clk_core_39936),.reset_in(~reset_n),.reset_out(core_cpu_reset));
+`endif
+`endif
     wire    [31:0]  cmd_bridge_rd_data;
     
 // bridge host commands
@@ -2351,24 +2353,35 @@ wire [7:0] gba_guest_line;
 wire [31:0] gba_frame_counter_rdata,gba_frame_bcd;
 wire [1:0] gba_frame_position;
 wire gba_frame_rng;
-gba_frame_counter_setting #(.ADDRESS(32'h10000034),.LAST(2'd2)) frame_counter_setting(
-    .host_clk(clk_74a),.out_clk(clk_core_12288),.out_reset(core_video_reset),
-    .bridge_wr(bridge_wr),.bridge_rd(bridge_rd),.bridge_endian_little(bridge_endian_little),
-    .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),
-    .bridge_rdata(gba_frame_counter_rdata),.value(gba_frame_position));
+// "Frame counter": its corner for the overlay in the video clock, and frames
+// or RNG advances for gba_frame_counter, which picks the count in the
+// execution clock.
+wire gba_frame_show_rng;
+gba_frame_counter_setting #(.ADDRESS(32'h10000034)) frame_counter_setting(
+    .host_clk(clk_74a),.bridge_wr(bridge_wr),.bridge_endian_little(bridge_endian_little),
+    .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),.bridge_rdata(gba_frame_counter_rdata),
+    .video_clk(clk_core_12288),.video_reset(core_video_reset),.corner(gba_frame_position),
+    .cpu_clk(clk_core_39936),.show_rng(gba_frame_show_rng));
 `ifdef GBK_RNG_COUNTER
-// "Counter shows": frames (0) or RNG advances (1). gba_frame_counter picks the
-// count in the execution clock, so the setting is synchronized there.
-wire [31:0] gba_counter_shows_rdata;
-wire [1:0] gba_counter_shows;
 wire [6:0] gba_rng_read_tap;
 wire [50:0] gba_rng_write_tap;
 wire [31:0] gba_rng_ram_rdata;
-gba_frame_counter_setting #(.ADDRESS(32'h1000003C),.LAST(2'd1)) counter_shows_setting(
-    .host_clk(clk_74a),.out_clk(clk_core_39936),.out_reset(core_cpu_reset),
-    .bridge_wr(bridge_wr),.bridge_rd(bridge_rd),.bridge_endian_little(bridge_endian_little),
+`ifdef GBK_RNG_JUMP
+// RNG jump: the two write-only target sliders and the action, answered in the
+// execution clock by gba_frame_counter. The jump holds frame control, hides a
+// Memories or sleep drain request until its store has landed, and stores
+// through the state port.
+wire gba_rng_jump_request,gba_rng_jump_done,gba_rng_jumping,gba_frame_frozen,gba_rng_jump_idle;
+wire [23:0] gba_rng_jump_target;
+wire gba_rng_jump_step,gba_rng_jump_ready,gba_rng_jump_write,gba_rng_jump_written;
+wire [12:0] gba_rng_jump_index;
+wire [31:0] gba_rng_jump_value;
+gba_rng_jump_setting rng_jump_setting(.host_clk(clk_74a),
+    .bridge_wr(bridge_wr),.bridge_endian_little(bridge_endian_little),
     .bridge_addr(bridge_addr),.bridge_wr_data(bridge_wr_data),
-    .bridge_rdata(gba_counter_shows_rdata),.value(gba_counter_shows));
+    .cpu_clk(clk_core_39936),.request(gba_rng_jump_request),.target(gba_rng_jump_target),
+    .done(gba_rng_jump_done));
+`endif
 `endif
 `endif
 `ifdef GBK_RTC_PERSISTENCE
@@ -2746,6 +2759,18 @@ always @(posedge clk_74a) begin
 end
 `endif
 
+`ifdef GBK_POCKET_STATE
+`ifdef GBK_RNG_JUMP
+// Hidden from the guest while an RNG jump runs. Registered, so the CPU's
+// request input keeps a register for its source: a jump starts only in a
+// clock with the request low, so this copy, one clock behind, never lets a
+// request through during a jump.
+reg gba_state_cpu_request=0;
+always @(posedge clk_core_39936)gba_state_cpu_request<=pstate_cpu_request && !gba_rng_jumping;
+`else
+wire gba_state_cpu_request=pstate_cpu_request;
+`endif
+`endif
 `ifdef GBK_FRAME_CONTROL
 // Frame control runs with the guest: held in reset while loaders and the
 // cartridge copy run, it freezes from the first frame after release.
@@ -2759,11 +2784,14 @@ gba_frame_control frame_control(.host_clk(clk_74a),.cpu_clk(clk_core_39936),.vid
     .bridge_addr(bridge_addr),.bridge_wdata(bridge_wr_data),.bridge_rdata(gba_frame_control_rdata),
     .enabled(gba_frame_control_on),
 `ifdef GBK_POCKET_STATE
-    .state_request(pstate_cpu_request),.state_hold(pstate_hold),
+    .state_request(gba_state_cpu_request),.state_hold(pstate_hold),
 `else
     .state_request(1'b0),.state_hold(1'b0),
 `endif
     .guest_position(gba_frame_guest_position),.host_position(gba_frame_host_position),
+`ifdef GBK_RNG_JUMP
+    .jumping(gba_rng_jumping),.guest_frozen(gba_frame_frozen),
+`endif
     .guest_keys(gba_frame_keys),.pause(gba_frame_pause));
 `endif
 
@@ -2783,7 +2811,7 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
 `endif
 `ifdef GBK_SAVESTATE
 `ifdef GBK_POCKET_STATE
-    .state_cpu_request(pstate_cpu_request),.state_dma_request(pstate_dma_request),.state_hold(pstate_hold),
+    .state_cpu_request(gba_state_cpu_request),.state_dma_request(pstate_dma_request),.state_hold(pstate_hold),
     .state_reg_write(pstate_reg_write),.state_reg_addr(pstate_reg_addr),.state_reg_wdata(pstate_reg_wdata),
 `ifdef GBK_STATE_SERIAL
     .state_reg_shift(pstate_reg_shift),
@@ -2850,6 +2878,10 @@ gba_system_top #(.RTC_PERSISTENCE(GBA_RTC_PERSISTENCE),.EEPROM(GBA_EEPROM),.EXTE
 `endif
 `ifdef GBK_RNG_COUNTER
     .rng_read_tap(gba_rng_read_tap),.rng_write_tap(gba_rng_write_tap),.rng_ram_rdata(gba_rng_ram_rdata),
+`endif
+`ifdef GBK_RNG_JUMP
+    .rng_jump_write(gba_rng_jump_write),.rng_jump_index(gba_rng_jump_index),.rng_jump_value(gba_rng_jump_value),
+    .rng_jump_done(gba_rng_jump_written),.rng_jump_idle(gba_rng_jump_idle),
 `endif
     .audio_left(gba_audio_left),.audio_right(gba_audio_right),
     .clk(clk_core_12288),.cpu_clk(clk_core_39936),.debug_cycle_profile(gba_cycle_profile),.debug_rom_profile(gba_rom_profile),.debug_stall_profile(gba_stall_profile),
@@ -3083,6 +3115,10 @@ wire gba_frame_counter_unlock;
 wire gba_rng_advance,gba_rng_back,gba_rng_seed;
 gba_rng_detector rng_detector(.clk(clk_core_39936),.unlock(gba_frame_counter_unlock),
     .read_tap(gba_rng_read_tap),.write_tap(gba_rng_write_tap),.ram_rdata(gba_rng_ram_rdata),
+`ifdef GBK_RNG_JUMP
+    .jump_step(gba_rng_jump_step),.jump_ready(gba_rng_jump_ready),
+    .jump_index(gba_rng_jump_index),.jump_value(gba_rng_jump_value),
+`endif
     .advance(gba_rng_advance),.back(gba_rng_back),.seed(gba_rng_seed));
 `endif
 gba_frame_counter frame_counter(.cpu_clk(clk_core_39936),.reset(gba_frame_counter_reset),
@@ -3093,12 +3129,23 @@ gba_frame_counter frame_counter(.cpu_clk(clk_core_39936),.reset(gba_frame_counte
     .state_restore(1'b0),
 `endif
 `ifdef GBK_RNG_COUNTER
-    .show_rng(gba_counter_shows[0]),.rng_advance(gba_rng_advance),.rng_back(gba_rng_back),
+    .show_rng(gba_frame_show_rng),.rng_advance(gba_rng_advance),.rng_back(gba_rng_back),
     .rng_seed(gba_rng_seed),
 `else
     .show_rng(1'b0),.rng_advance(1'b0),.rng_back(1'b0),.rng_seed(1'b0),
 `endif
     .unlock(gba_frame_counter_unlock),
+`ifdef GBK_RNG_JUMP
+    .jump_request(gba_rng_jump_request),.jump_target(gba_rng_jump_target),.jump_done(gba_rng_jump_done),
+    .frozen(gba_frame_frozen),
+`ifdef GBK_POCKET_STATE
+    .state_request(pstate_cpu_request),
+`else
+    .state_request(1'b0),
+`endif
+    .jump_ready(gba_rng_jump_ready),.jump_idle(gba_rng_jump_idle),.jump_step(gba_rng_jump_step),.jump_write(gba_rng_jump_write),
+    .jump_written(gba_rng_jump_written),.jumping(gba_rng_jumping),
+`endif
     .video_clk(clk_core_12288),.video_bcd(gba_frame_bcd),.video_rng(gba_frame_rng));
 `endif
 

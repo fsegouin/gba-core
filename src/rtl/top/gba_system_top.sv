@@ -85,6 +85,13 @@ module gba_system_top #(
     output wire [50:0] rng_write_tap,
     output wire [31:0] rng_ram_rdata,
 `endif
+`ifdef GBK_RNG_JUMP
+    input wire rng_jump_write,        // execution clock: the RNG jump's store into IWRAM
+    input wire [12:0] rng_jump_index,
+    input wire [31:0] rng_jump_value,
+    output wire rng_jump_done,
+    output wire rng_jump_idle,        // execution clock: the store would be written at once
+`endif
     output wire signed [15:0] audio_left, audio_right,
     input  logic [31:0] controller_keys,
     input  logic        cart_load_clk,
@@ -369,6 +376,17 @@ module gba_system_top #(
     initial $error("GBK_RNG_COUNTER needs GBK_FRAME_COUNTER, whose counter and overlay show the count");
 `endif
 `endif
+`ifdef GBK_RNG_JUMP
+`ifndef GBK_RNG_COUNTER
+    initial $error("GBK_RNG_JUMP needs GBK_RNG_COUNTER, whose detector and count it steps");
+`endif
+`ifndef GBK_FRAME_CONTROL
+    initial $error("GBK_RNG_JUMP needs GBK_FRAME_CONTROL, whose freeze is the only time a jump runs");
+`endif
+`ifndef GBK_SAVESTATE
+    initial $error("GBK_RNG_JUMP needs GBK_SAVESTATE, whose state port writes the generator word");
+`endif
+`endif
 `ifdef GBK_SAVESTATE
     wire state_video_blank,state_video_invalidate,state_render_invalidate;
     wire state_bus_idle,state_rom_cpu_idle,state_rom_memory_idle,state_ewram_idle,state_ram_cdc_idle;
@@ -511,6 +529,9 @@ module gba_system_top #(
         .clk(execution_clk), .render_clk(fast_clk), .reset(reset_exec),.guest_stopped(bus_guest_stopped),
 `ifdef GBK_RNG_COUNTER
         .rng_read_tap,.rng_write_tap,.rng_ram_rdata,
+`endif
+`ifdef GBK_RNG_JUMP
+        .rng_jump_write,.rng_jump_index,.rng_jump_value,.rng_jump_done,.rng_jump_idle,
 `endif
 `ifdef GBK_FAST_FORWARD
         .fast_forward,

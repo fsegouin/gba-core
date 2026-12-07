@@ -41,6 +41,12 @@ module gba_frame_control(
     input wire [16:0] guest_position, // execution clock, {line,dot}
     input wire [16:0] host_position,  // video clock, {line,dot}
     output reg [9:0] guest_keys=10'h3ff, // execution clock, KEYINPUT order
+`ifdef GBK_RNG_JUMP
+    // Execution clock. An RNG jump claims the guest only while it is frozen
+    // here; until the jump ends the freeze stands, whatever is asked of it.
+    input wire jumping,
+    output wire guest_frozen,
+`endif
     output reg pause=0                   // execution clock
 );
     localparam [31:0] SETTING_ADDRESS=32'h10000038;
@@ -62,7 +68,7 @@ module gba_frame_control(
     // clock reads them only after the request has crossed three synchronizer
     // stages and only until that next freeze, so they are stable.
     reg hold=0;
-    (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] frozen_sync=0;
+    (* preserve, dont_merge, altera_attribute="-name AUTO_SHIFT_REGISTER_RECOGNITION OFF; -name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] frozen_sync=0;
     wire frozen=frozen_sync[2];
     reg step_previous=0,step_request=0;
     reg [9:0] collected=0;          // high for each button pressed while frozen
@@ -91,7 +97,7 @@ module gba_frame_control(
     // Execution side.
     wire cpu_reset;
     gba_reset_sync cpu_reset_sync(.clk(cpu_clk),.reset_in(reset),.reset_out(cpu_reset));
-    (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] enabled_sync=0,step_sync=0,run_sync=0;
+    (* preserve, dont_merge, altera_attribute="-name AUTO_SHIFT_REGISTER_RECOGNITION OFF; -name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [2:0] enabled_sync=0,step_sync=0,run_sync=0;
     // Live buttons are independent, so each bit crosses on its own.
     (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *) reg [9:0] keys_sync1=10'h3ff,keys_sync2=10'h3ff,keys_sync3=10'h3ff;
     wire on=enabled_sync[2],step=step_sync[2],run=run_sync[2];
@@ -101,9 +107,15 @@ module gba_frame_control(
     // Armed while the guest is away from the freeze line, so it reaches each
     // freeze point once, on the first clock of that line: it freezes there,
     // or with Y held passes it. A held guest that a Memories load moved off
-    // the line runs on to the next freeze point.
+    // the line runs on to the next freeze point. An RNG jump keeps both as
+    // they are: a step, a run, the setting turned off and (masked before it
+    // arrives here) a drain request all wait for the jump to end.
     always @*begin
         hold_next=hold;armed_next=armed;
+`ifdef GBK_RNG_JUMP
+        if(jumping)begin end
+        else
+`endif
         if(!on)begin hold_next=0;armed_next=0;end
         else if(hold)begin
             if(state_request)begin end
@@ -122,6 +134,11 @@ module gba_frame_control(
     wire freeze_point=!hold && armed && at_freeze_line && !state_request;
     wire stepping_next=(step_taken && !step_live) || (stepping && on && !freeze_point);
     wire freeze_next=hold_next && !state_request;
+`ifdef GBK_RNG_JUMP
+    // Registered: high exactly while the guest is held at its freeze point
+    // and not yielding to a drain.
+    assign guest_frozen=freeze;
+`endif
     wire resync_pause;
     wire pause_next=freeze_next || resync_pause;
     always @(posedge cpu_clk)begin

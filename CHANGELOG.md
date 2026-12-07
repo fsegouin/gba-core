@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-A frame counter overlay with an RNG advance mode, and frame-by-frame play.
+A frame counter overlay with an RNG advance mode, frame-by-frame play, and
+an RNG jump.
 
 - **Frame counter**: a new core setting shows how many frames the game has
   run since it last started, in the bottom left or bottom right corner (Off
@@ -16,16 +17,18 @@ A frame counter overlay with an RNG advance mode, and frame-by-frame play.
 - **Memories**: loading a Memory, or waking from sleep, restarts the count at
   0, because Memories have no room to store it. Existing Memories load as
   before.
-- **RNG advances**: a new Counter shows setting (Frames by default) switches
-  the frame counter to "R" and the number of random number generator
-  advances since the game last seeded it, for RNG manipulation in Pokémon
-  Ruby, Sapphire, Emerald, FireRed and LeafGreen. The core recognises the
+- **RNG advances**: the Frame counter setting's "RNG, left" and "RNG, right"
+  options switch the frame counter to "R" and the number of random number
+  generator advances since the game last seeded it, for RNG manipulation in
+  Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen. The core recognises the
   generator by its arithmetic, in any language or revision, and counts every
-  call the game makes to it, not just one per frame. Both counts always run,
-  so switching shows the right number at once; the advance count follows the
-  frame counter's start, pause and Memories rules and restarts at 0 at each
-  new seed. After a Memory load it counts the advances since the load, not
-  since the seed.
+  call the game makes to it, not just one per frame. Frames and RNG share one
+  counter, so changing between them while a game runs (Off counts as Frames)
+  restarts the count at 0: choose RNG before starting the game (the setting
+  is kept). The RNG
+  count follows the frame counter's start, pause and Memories rules and
+  restarts at 0 at each new seed. After a Memory load it counts the advances
+  since the load, not since the seed.
 - **Frame control**: a new setting (off by default) freezes the game on each
   frame. X advances exactly one frame per press, and holding Y runs at
   normal speed until you let go. Every button pressed while frozen, even if
@@ -35,6 +38,15 @@ A frame counter overlay with an RNG advance mode, and frame-by-frame play.
   Memories and sleep work as usual. Fast-forward and turbo are off while it
   is on, and the Controls menu now lists the buttons as Fast-forward/Step and
   Turbo/Run.
+- **RNG jump**: two new sliders, RNG target x1000 and RNG target +, set a
+  target advance up to 999999, and Jump to RNG target steps the generator
+  forward to it while Frame control has the game frozen, writing the new
+  value where the game keeps it. The overlay then reads the target and the
+  game's next call is the advance after it. A jump requested while the game
+  is not frozen, without an RNG option chosen in Frame counter, to a target
+  at or below the count, or before the count has started is ignored.
+- **Cleaner fast-forward**: fast-forward no longer shows small dots and short
+  streaks that flicker in and out while the picture scrolls.
 
 ## 0.4.0 — 2026-12-04
 

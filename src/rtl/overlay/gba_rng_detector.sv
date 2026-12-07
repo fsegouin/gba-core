@@ -28,25 +28,46 @@
 //     the late store of a step during which an interrupt stepped the
 //     generator twice puts the generator back one step;
 //   - any other change is a new seed: the count restarts at 0. That includes
-//     byte and halfword stores and DMA writes into A (the write port carries
-//     both, lanes merged), so the next step counts from the value stored. A
-//     late store after three or more interrupt steps is such a change.
+//     full-word DMA writes into A (the write port carries them too), so the
+//     next step counts from the value stored. A late store after three or
+//     more interrupt steps is such a change;
+//   - a byte or halfword store into A (or a halfword DMA) is a new seed too,
+//     and releases the lock: the generator is found again from its next
+//     step, as after the game starts. The games this is for never do it.
 // Stores to other words, such as a second generator, are ignored.
 //
 // unlock (guest reset or the entry point) releases the lock. A Memory load
 // keeps it: the frame counter zeroes the count, and the state machine, which
 // copies RAM through the same port while the guest is held, rewrites A with
-// the loaded value, which these held writes set without counting. So the
+// the loaded value (whole words), which these held writes set without
+// counting. So the
 // first step after a load is found from its store alone. Held reads (a
 // Memories save) are ignored, so a save between a step's load and its store
 // does not hide the step. Like the frame counter, the detector sees only
 // guest bus activity, so it stands still whenever the guest is paused.
+//
+// RNG jump (GBK_RNG_JUMP): while frame control holds the guest, each
+// jump_step moves the locked generator one step exactly as a stored step
+// would (value, previous and one advance), from the multiplier's registered
+// products, which the frame counter's pacing leaves a clock to follow value.
+// The state port then stores value into the word: a store that leaves the
+// word as it is, which is nothing here. So after a jump the detector is in
+// the state the game itself would have left at that advance. A jump needs a
+// lock and no load of the word waiting for its store: a step frozen between
+// its load and its store would store the step of the old value afterwards
+// and undo the jump.
 module gba_rng_detector(
     input wire clk,                // guest execution clock
     input wire unlock,             // guest reset or entry point: release the lock
     input wire [6:0] read_tap,     // gba_memory_map rng_read_tap
     input wire [50:0] write_tap,   // gba_memory_map rng_write_tap
     input wire [31:0] ram_rdata,   // gba_memory_map rng_ram_rdata
+`ifdef GBK_RNG_JUMP
+    input wire jump_step,          // take one generator step (only while locked)
+    output wire jump_ready,        // locked, and no load of the word awaits its store
+    output wire [12:0] jump_index, // the generator's word
+    output wire [31:0] jump_value, // and its value
+`endif
     output reg advance=0,          // one generator step (the first one also locks)
     output reg back=0,             // the generator went back one step
     output reg seed=0              // the locked word took any other new value
@@ -86,10 +107,9 @@ module gba_rng_detector(
     // change cannot be a step and is a new seed.
     reg settling=0;
 
-    wire [31:0] lane_mask={{8{write_lanes[3]}},{8{write_lanes[2]}},{8{write_lanes[1]}},{8{write_lanes[0]}}};
-    wire [31:0] merged=(write_data & lane_mask) | (value & ~lane_mask);
     wire to_word=write_strobe && port_index==index;
-    wire steps=write_lanes==4'b1111 && !settling && write_data==expected;
+    wire whole=write_lanes==4'b1111;
+    wire steps=whole && !settling && write_data==expected;
     always @(posedge clk)begin
         advance<=0;back<=0;seed<=0;settling<=0;reading<=0;
         if(unlock)begin locked<=0;primed<=0;end
@@ -97,12 +117,18 @@ module gba_rng_detector(
             // A Memory load rewriting the word sets its value, neither a step
             // nor a seed. `previous` keeps its old value: the load has zeroed
             // the count first, so a step back to it would change nothing.
-            value<=merged;settling<=1;
+            value<=write_data;settling<=1;
         end else if(locked)begin
-            if(to_word && merged!=value)begin
-                value<=merged;settling<=1;
+`ifdef GBK_RNG_JUMP
+            if(jump_step)begin
+                value<=expected;previous<=value;settling<=1;advance<=1;
+            end else
+`endif
+            if(to_word && !whole)begin locked<=0;primed<=0;seed<=1;end
+            else if(to_word && write_data!=value)begin
+                value<=write_data;settling<=1;
                 if(steps)begin advance<=1;previous<=value;end
-                else if(merged==previous)back<=1;
+                else if(write_data==previous)back<=1;
                 else seed<=1;
             end
         end else if(to_word && primed && steps)begin
@@ -113,4 +139,16 @@ module gba_rng_detector(
             else if(reading)primed<=1;
         end
     end
+`ifdef GBK_RNG_JUMP
+    // A CPU load of the word since its last store (or rewrite). It ends at
+    // the next store to the word, so a load that is never followed by one
+    // refuses jumps only until the game's next step.
+    reg loaded=0;
+    always @(posedge clk)
+        if(unlock || to_word)loaded<=0;
+        else if(word_read && port_index==index)loaded<=1;
+    assign jump_ready=locked && !loaded;
+    assign jump_index=index;
+    assign jump_value=value;
+`endif
 endmodule

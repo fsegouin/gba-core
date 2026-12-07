@@ -139,13 +139,16 @@ module gba_frame_counter_control_tb;
     integer vblanks=0,frozen_count_moves=0,frozen_key_changes=0;
     reg [31:0] count_previous=0;
     reg [9:0] keys_previous=10'h3ff;
-    reg held_previous=0;
+    reg held_previous=0,mode_previous=0;
     always @(posedge cpu_clk) if(!reset) begin
         count_previous<=counter.count;keys_previous<=guest_keys;held_previous<=control.hold;
+        mode_previous<=counter.mode;
         if(dut.vblank_irq) vblanks<=vblanks+1;
         if(control.hold && held_previous) begin
-            // A Memory load zeroes it on purpose.
-            if(counter.count!==count_previous && !state_hold) frozen_count_moves=frozen_count_moves+1;
+            // A Memory load and a change between frames and RNG advances
+            // zero it on purpose.
+            if(counter.count!==count_previous && !state_hold && counter.mode===mode_previous)
+                frozen_count_moves=frozen_count_moves+1;
             if(guest_keys!==keys_previous) begin
                 $display("%0t: guest keys %h -> %h while frozen (Memories request %0d)",
                     $time,keys_previous,guest_keys,state_request);
@@ -269,8 +272,8 @@ module gba_frame_counter_control_tb;
     task automatic expect_advances(input integer value,input string where);
         begin
             repeat(8) @(posedge cpu_clk);
-            if(counter.advances!==32'(((value/10)%10)<<4 | value%10)) begin
-                $display("%s: advances %h, expected %0d",where,counter.advances,value);
+            if(!counter.mode || counter.count!==32'(((value/10)%10)<<4 | value%10)) begin
+                $display("%s: RNG count %h (mode %0d), expected %0d",where,counter.count,counter.mode,value);
                 fail({where,": wrong RNG advance count"});
             end
         end
@@ -293,7 +296,11 @@ module gba_frame_counter_control_tb;
             // Frame control off, the game restarts and clears its RAM.
             @(negedge host_clk);bridge_wdata=32'h00000000;bridge_wr=1;@(negedge host_clk);bridge_wr=0;
             wait(!pause);
+            // Choosing RNG advances mid-game restarts the one count at 0.
+            if(counter.count==0) fail("no frames counted before choosing RNG");
             show_rng=1;
+            repeat(4) @(posedge cpu_clk);
+            if(!counter.mode || counter.count!==0) fail("choosing RNG advances did not restart the count");
             enter_cartridge();
             for(integer n=0;n<64;n=n+1) bus(1,32'h03005D00+4*n,0,q);
             expect_advances(0,"RNG after the clear");
@@ -315,13 +322,18 @@ module gba_frame_counter_control_tb;
             expect_memory(0,7,"steps with traffic and interrupts");
             repeat(40) @(posedge video_clk);
             if(video_bcd!==32'h7 || video_rng!==1) fail("RNG count on the video side");
-            // CPU seed, then a byte store into the variable.
+            // Frames pass without moving the RNG count.
+            #(1.2*FRAME_NS);
+            expect_advances(7,"frames in RNG mode");
+            // CPU seed, then a byte store into the variable, which also
+            // releases the lock until the next step finds it again.
             bus(1,32'h03005D80,32'h00C0FFEE,q);
             expect_advances(0,"CPU seed");
             rng_step(32'h03005D80,1,0);rng_step(32'h03005D80,0,0);
             expect_memory(32'h00C0FFEE,2,"steps after a CPU seed");
             bus_sized(1,32'h03005D81,32'h000000A5,0);
             expect_advances(0,"byte store");
+            if(rng_detector.locked) fail("a byte store kept the RNG lock");
             bus(0,32'h03005D80,0,x);
             rng_step(32'h03005D80,0,0);
             expect_memory(x,1,"step after a byte store");
@@ -359,7 +371,12 @@ module gba_frame_counter_control_tb;
             wait_frozen("RNG freeze");
             #(1.5*FRAME_NS);
             expect_advances(1,"frozen");
+            // Back to frames while frozen: the count restarts at 0 and holds.
             show_rng=0;
+            repeat(4) @(posedge cpu_clk);
+            if(counter.mode || counter.count!==0) fail("choosing frames did not restart the count");
+            #(1.2*FRAME_NS);
+            expect_count(0,"frames count while frozen");
         end
     endtask
 `endif

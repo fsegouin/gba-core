@@ -39,6 +39,10 @@
   Loading a Memory or waking from sleep restarts the count at 0. A game that
   restarts through the BIOS hard reset (rare) counts its BIOS logo frames
   until it reaches the game's start, then restarts at 0.
+- Frames and RNG advances share one counter. Changing Frame counter between
+  a Frames option, or Off, and an RNG option while a game runs restarts the
+  count at 0, and it then counts from that moment, not from the seed; choose
+  an RNG option before starting the game (the setting is kept).
 - The RNG advance count is only meaningful for games whose random number
   generator is the 32-bit one used by Pokémon Ruby, Sapphire, Emerald,
   FireRed and LeafGreen; in other games it normally stays at 0. Ruby,
@@ -62,7 +66,10 @@
   more inside the same call restart the count at 0, like a new seed. The
   core follows the first generator it sees advance after the game starts,
   keeps following it through Memory loads, and ignores any second generator
-  the game keeps elsewhere in memory.
+  the game keeps elsewhere in memory. A write of only part of the
+  generator's value (a byte or halfword, which these games do not make)
+  restarts the count at 0 and makes the core look for the generator again
+  from its next call.
 - Very rarely the count ends up one off. The game's very first generator
   call after it starts can be missed when an interrupt lands inside that
   call; the count then stays one lower until the next seed (for Emerald,
@@ -71,6 +78,31 @@
   generator twice puts the generator one step behind the loaded value when
   the call finishes after the load; the count stays at 0 for that step and
   is one higher than the advances since the load until the next seed.
+- The RNG jump only goes forward: a target at or below the current count is
+  ignored, and there is no way back other than loading a Memory. It only
+  works with an RNG option chosen in Frame counter, while Frame control has
+  the game frozen, and only once the count is running, that is once the game
+  has called its generator since it started; a jump requested at any other
+  time is ignored and changes nothing. The
+  target goes up to 999999, and a count already past 999999 cannot jump.
+- After a Memory load the count, and so the jump target, counts the advances
+  since the load, not since the seed, like the count itself.
+- A jump is also ignored if the game froze in the middle of a generator call,
+  after reading the generator and before writing its next value back (the
+  write would undo the jump). That is rare, since the game freezes just
+  before VBlank; step one frame with X and choose the jump again.
+- If an interrupt calls the generator in the middle of the main game's own
+  call, and the game freezes after the interrupt's call but before the main
+  call writes its result, the core cannot tell, and that late write after
+  the jump undoes it: the count then goes back one step or restarts at 0. In
+  a test program that calls the generator from interrupts constantly this
+  happened about once in a hundred jumps; how often it can happen in a real
+  game has not been measured. If the count looks wrong after the first step,
+  load a Memory and try again.
+- A jump takes up to a twentieth of a second (999999 advances). A target
+  slider moved during that time is ignored, though the menu shows the new
+  value; move it again after the jump. A Memories save or sleep asked for
+  meanwhile waits for the jump to finish.
 - Save states and sleep/wake have positive user test reports. Cross-core and
   cross-identity Memories are unverified. Preserve normal game saves.
 - Cartridge RTC has positive reports, but rare cartridge peripherals and all

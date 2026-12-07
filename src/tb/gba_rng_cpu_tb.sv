@@ -19,12 +19,31 @@
 // count cannot go below 0, so it then stays one ahead; the bench checks that
 // exact offset for those loads and reports how many there were.
 //
+// With GBK_RNG_JUMP the RNG jump runs on the same machine afterwards: the
+// jump setting, the frame counter's jump and the detector's steps wired as
+// core_top wires them, the store through the bus's state port, and frame
+// control modelled by its freeze (the guest pause), which a jump holds and
+// which yields to a Memories drain only when no jump masks it (the mask is
+// registered, as in core_top). The guest
+// freezes at random points of the program, jumps to random targets, then
+// resumes. Exact: the word holds the model's value at the target, the count
+// reads the target, and the routine's next call stores the step after it and
+// counts target + 1. A freeze between a call's load and its store refuses
+// the jump (the late store would undo it); the bench checks that each refusal
+// is one of those and that nothing changed. Also: a step (the freeze lifted)
+// and a Memory load asked for while a jump runs wait for it, and the guest
+// never runs while a jump does. With interrupts stepping the generator inside
+// a main-side call, a freeze after the interrupt's store and before the
+// call's late store cannot be seen: that late store then undoes the jump and
+// counts as a seed. The bench counts those and checks each is exactly that.
+//
 // Run from the repository root: verilator --binary --timing -Wno-fatal +define+GBK_SIM +define+GBK_POCKET
 //     +define+GBK_SAVESTATE +define+GBK_FAST_FORWARD +define+GBK_CPU_OVERLAP
 //     +define+GBK_SHARED_ARM_SHIFT +define+GBK_SHARED_ARM_ADD
 //     +define+GBK_SHARED_THUMB_SHIFT +define+GBK_DMA_WORD_REUSE
 //     +define+GBK_RNG_COUNTER +define+GBK_FRAME_COUNTER +libext+.sv
 //     -y <each src/rtl subdirectory> --top-module gba_rng_cpu_tb src/tb/gba_rng_cpu_tb.sv
+//     (RNG jump: add +define+GBK_RNG_JUMP)
 module gba_rng_cpu_tb;
     reg clk=0;
     always #12.5 clk=~clk;
@@ -91,15 +110,41 @@ module gba_rng_cpu_tb;
     wire [6:0] read_tap;
     wire [50:0] write_tap;
     wire [31:0] ram_rdata,debug_pc;
+`ifdef GBK_RNG_JUMP
+    wire [31:0] bulk_rdata;
+    // Frame control's freeze, modelled: `want_freeze` is the user (frozen
+    // or stepping); `hold` follows it except while a jump runs; the guest
+    // pause and `frozen` are its register, low while a drain is let through.
+    reg host_clk=0;
+    always #6.7 host_clk=~host_clk;
+    reg want_freeze=0,hold=0,frozen=0;
+    wire jumping,jump_write,jump_written,jump_idle;
+    wire [12:0] jump_index;
+    wire [31:0] jump_value;
+    reg masked_request=0; // registered, as core_top
+    always @(posedge clk)masked_request<=state_cpu_request && !jumping;
+    wire hold_next=jumping ? hold : want_freeze;
+    always @(posedge clk)begin hold<=hold_next;frozen<=hold_next && !masked_request;end
+    wire guest_pause=frozen;
+`else
+    wire masked_request=state_cpu_request,guest_pause=1'b0;
+`endif
     gba_bus #(.RESET_PC(32'h08000000),.EXTERNAL_EWRAM(1'b0),.RENDER_SCHEDULER(1'b1),.NATIVE_TIMING(1'b1),
         .BLOCK_OAM(1'b1),.FAST_CPU(1),.EXECUTION_LOOKAHEAD(16),.EARLY_CART_RESPONSE(1)) bus(
         .clk,.render_clk(clk),.reset,
         .fast_forward,.fast_forward_speed,
-        .state_cpu_request,.state_dma_request,.state_hold,.state_reg_write(1'b0),
+        .state_cpu_request(masked_request),.state_dma_request,.state_hold,.state_reg_write(1'b0),
         .state_cpu_quiescent,.state_dma_quiescent,.state_held,
         .state_bulk_valid,.state_bulk_write,.state_bulk_response_ready,.state_bulk_addr,.state_bulk_wdata,
         .state_bulk_ready,.state_bulk_response,
-        .stop_resync_pause(1'b0),
+`ifdef GBK_RNG_JUMP
+        .state_bulk_rdata(bulk_rdata),
+`endif
+        .stop_resync_pause(guest_pause),
+`ifdef GBK_RNG_JUMP
+        .rng_jump_write(jump_write),.rng_jump_index(jump_index),.rng_jump_value(jump_value),
+        .rng_jump_done(jump_written),.rng_jump_idle(jump_idle),
+`endif
         .bios_load_clk(clk),.bios_load_reset(1'b0),.bios_load_write(bios_write),.bios_load_addr(bios_addr),
         .bios_load_wdata(bios_wdata),
         .cart_rdata,.cart_ready,.cart_req,.cart_addr,.cart_streaming,
@@ -108,20 +153,42 @@ module gba_rng_cpu_tb;
     wire unlock,advance,back,seed,video_rng;
     wire [31:0] video_bcd;
     reg state_restore=0,counter_reset=1;
+`ifdef GBK_RNG_JUMP
+    wire jump_request,jump_done,jump_ready,jump_step;
+    wire [23:0] jump_target;
+    reg bridge_wr=0;
+    reg [31:0] bridge_addr=0,bridge_wr_data=0;
+    gba_rng_jump_setting jump_setting(.host_clk,.bridge_wr,.bridge_endian_little(1'b0),.bridge_addr,
+        .bridge_wr_data,.cpu_clk(clk),.request(jump_request),
+        .target(jump_target),.done(jump_done));
+    gba_rng_detector detector(.clk,.unlock,.read_tap,.write_tap,.ram_rdata,
+        .jump_step,.jump_ready,.jump_index,.jump_value,.advance,.back,.seed);
+    gba_frame_counter counter(.cpu_clk(clk),.reset(counter_reset),.pc(debug_pc),.guest_line(8'd0),
+        .state_restore,.show_rng(1'b1),.rng_advance(advance),.rng_back(back),.rng_seed(seed),.unlock,
+        .jump_request,.jump_target,.jump_done,.frozen,.state_request(state_cpu_request),
+        .jump_ready,.jump_idle,.jump_step,.jump_write,.jump_written,.jumping,
+        .video_clk(clk),.video_bcd,.video_rng);
+`else
     gba_rng_detector detector(.clk,.unlock,.read_tap,.write_tap,.ram_rdata,.advance,.back,.seed);
     gba_frame_counter counter(.cpu_clk(clk),.reset(counter_reset),.pc(debug_pc),.guest_line(8'd0),
         .state_restore,.show_rng(1'b1),.rng_advance(advance),.rng_back(back),.rng_seed(seed),.unlock,
         .video_clk(clk),.video_bcd,.video_rng);
+`endif
 
     localparam [31:0] MULTIPLIER=32'h41C64E6D,INCREMENT=32'h00006073;
     localparam [31:0] RNG=32'h03005D80;
     localparam [12:0] RNG_INDEX=13'(RNG>>2);
     function automatic [31:0] lcg(input [31:0] x);lcg=x*MULTIPLIER+INCREMENT;endfunction
+`ifdef GBK_RNG_JUMP
+    localparam integer DISTANCE_LIMIT=1100000; // jumps reach 999999
+`else
+    localparam integer DISTANCE_LIMIT=60000;
+`endif
     function automatic integer distance(input [31:0] from,to);
         reg [31:0] x;
         begin
             distance=-1;x=from;
-            for(integer n=0;n<=60000 && distance<0;n=n+1)begin if(x==to)distance=n;x=lcg(x);end
+            for(integer n=0;n<=DISTANCE_LIMIT && distance<0;n=n+1)begin if(x==to)distance=n;x=lcg(x);end
         end
     endfunction
     function automatic integer decimal(input [31:0] value);
@@ -164,7 +231,7 @@ module gba_rng_cpu_tb;
         begin
             repeat(8)@(posedge clk);
             while(now-last_store<8 || ram(RNG)!==stored)@(posedge clk);
-            expected=distance(base,ram(RNG));shown=decimal(counter.advances);
+            expected=distance(base,ram(RNG));shown=decimal(counter.count);
             if(shown!==expected)begin
                 $display("%s: count %0d, generator position %0d (locked %0d)",where,shown,expected,detector.locked);
                 errors=errors+1;
@@ -218,6 +285,267 @@ module gba_rng_cpu_tb;
             @(negedge clk);state_hold=0;state_cpu_request=0;state_dma_request=0;
         end
     endtask
+`ifdef GBK_RNG_JUMP
+    // ------------------------------------------------------------ RNG jump
+    localparam [31:0] THOUSANDS=32'h1000003C,UNITS=32'h10000040,ACTION=32'h10000044;
+    function automatic [31:0] lcg_steps(input [31:0] x,input integer steps);
+        begin for(integer n=0;n<steps;n=n+1)x=lcg(x);lcg_steps=x;end
+    endfunction
+    // The guest never runs while a jump does.
+    integer guest_ran=0;
+    always @(posedge clk)if(jumping && (!guest_pause || bus.cpu_req))guest_ran<=guest_ran+1;
+    task automatic bridge_write(input [31:0] addr,input [31:0] data);
+        begin
+            @(negedge host_clk);bridge_addr=addr;bridge_wr_data=data;bridge_wr=1;
+            @(negedge host_clk);bridge_wr=0;
+        end
+    endtask
+    task automatic wait_answered;
+        begin do @(negedge clk);while(jump_request || jump_setting.outstanding);end
+    endtask
+    task automatic freeze;
+        begin @(negedge clk);want_freeze=1;while(!frozen)@(negedge clk);repeat(8)@(negedge clk);end
+    endtask
+    task automatic ask_jump(input integer target);
+        begin bridge_write(THOUSANDS,target/1000);bridge_write(UNITS,target%1000);bridge_write(ACTION,1);end
+    endtask
+    integer jumps=0,refused=0,undone=0,step_races=0,save_races=0,load_races=0,freeze_races=0;
+    // Where each jump was claimed from (its first clock), and how many
+    // stores the state port made for jumps. A guest step stored in the clock
+    // before the claim is reported as an advance in the claim's clock: `value`
+    // has moved and the count follows at the end of it, one higher.
+    reg [31:0] claim_value=0,claim_count=0;
+    reg claim_advance=0;
+    integer claim_advances=0;
+    integer jump_stores=0;
+    // A guest load of the word that lands while a jump runs would be stored
+    // back after it and undo it; the claim's second clock must have seen any
+    // such load. A guest store landing then is a real step and is counted.
+    integer late_stores=0;
+    always @(posedge clk)if(jumping && !jump_write && !counter.jump_write)begin
+        if(detector.word_read && detector.port_index==detector.index)begin
+            $display("a load of the generator landed during a jump");errors=errors+1;
+        end
+    end
+    always @(posedge clk)if(jumping && !jump_written && detector.to_word && !detector.held)late_stores<=late_stores+1;
+    always @(posedge clk)begin
+        if(counter.jump_start && !jumping)begin
+            claim_value<=detector.value;claim_count<=counter.count;claim_advance<=advance;
+            if(advance)claim_advances<=claim_advances+1;
+            if(back || seed)begin $display("claimed with a step back or seed pending");errors=errors+1;end
+        end
+        if(jump_written)jump_stores<=jump_stores+1;
+    end
+    reg [31:0] word0;
+    integer count0;
+    bit in_call;
+    // After a jump decided (carried or refused), resume and follow the next
+    // call. `irq_phase`: interrupts step the generator inside calls.
+    task automatic settle_jump(input integer target,input bit irq_phase,input string where);
+        reg [31:0] expected;
+        begin
+            repeat(8)@(negedge clk);
+            if(decimal(counter.count)==target && target!=count0)begin
+                expected=lcg_steps(word0,target-count0);
+                if(ram(RNG)!==expected || detector.value!==expected || detector.previous!==lcg_steps(word0,target-count0-1))begin
+                    $display("%s: word %h, value %h, model %h",where,ram(RNG),detector.value,expected);errors=errors+1;
+                end
+                if(in_call)begin $display("%s: jumped inside a call",where);errors=errors+1;end
+                jumps=jumps+1;
+                watch=1;want_freeze=0;
+                while(watch)@(posedge clk);
+                repeat(8)@(posedge clk);
+                if(first_store==lcg(expected))begin
+                    if(decimal(counter.count)<target+1 || distance(expected,ram(RNG))!=decimal(counter.count)-target)begin
+                        $display("%s: count %0d after the first call, target %0d",where,decimal(counter.count),target);
+                        errors=errors+1;
+                    end
+                end else if(irq_phase && lcg(first_store)===expected &&
+                    distance(first_store,ram(RNG))==decimal(counter.count)-(target-1))begin
+                    // An interrupt's step stored before the freeze, the
+                    // call's late store after it, one step behind the jump:
+                    // a step back, counted.
+                    undone=undone+1;
+                end else if(irq_phase && distance(first_store,ram(RNG))==decimal(counter.count))begin
+                    // The same, further behind: a seed, the count restarts.
+                    undone=undone+1;base=first_store;
+                end else begin
+                    $display("%s: first call stored %h, expected %h",where,first_store,lcg(expected));errors=errors+1;
+                end
+            end else begin
+                if(!in_call)begin $display("%s: refused outside a call",where);errors=errors+1;end
+                if(decimal(counter.count)!=count0 || ram(RNG)!==word0)begin
+                    $display("%s: a refused jump changed something",where);errors=errors+1;
+                end
+                refused=refused+1;want_freeze=0;
+            end
+            repeat(100+$urandom%2000)@(posedge clk);
+        end
+    endtask
+    task automatic jump_at_random(input integer most,input bit irq_phase,input string where);
+        integer target;
+        begin
+            freeze();
+            count0=decimal(counter.count);word0=ram(RNG);in_call=detector.loaded;
+            target=count0+1+$urandom%most;
+            ask_jump(target);wait_answered();
+            settle_jump(target,irq_phase,where);
+        end
+    endtask
+    // A Memories save of the frozen machine: the drain, the park, the word
+    // read through the state port as the save reads it.
+    task automatic save_word(output [31:0] word);
+        begin
+            @(negedge clk);state_cpu_request=1;state_dma_request=1;
+            while(!(state_cpu_quiescent && state_dma_quiescent))@(negedge clk);
+            state_hold=1;
+            while(!state_held)@(negedge clk);
+            if(jumping)begin $display("Memories hold granted during a jump");errors=errors+1;end
+            while(!state_bulk_ready)@(negedge clk);
+            state_bulk_valid=1;state_bulk_write=0;state_bulk_addr=RNG;
+            @(negedge clk);state_bulk_valid=0;
+            while(!state_bulk_response)@(negedge clk);
+            word=bulk_rdata;
+            state_bulk_response_ready=1;@(negedge clk);state_bulk_response_ready=0;
+            @(negedge clk);state_hold=0;state_cpu_request=0;state_dma_request=0;
+        end
+    endtask
+    task automatic jump_checks;
+        integer target,offset;
+        reg [31:0] word;
+        begin
+            poke(32'h03005D94,0);poke(32'h03005D8C,0);
+            repeat(20000)@(posedge clk);
+            check("before the jumps");
+            // Frozen at random points of the program: near and far targets,
+            // including the next advance.
+            for(integer n=0;n<150;n=n+1)jump_at_random(n%3==0 ? 1 : n%3==1 ? 50 : 4000,0,"random freeze");
+            check("after random jumps");
+            // A step (the freeze lifted) racing the claim, a few clocks either
+            // side: the jump runs with the guest held, or is not started.
+            for(integer n=0;n<40;n=n+1)begin
+                freeze();
+                count0=decimal(counter.count);word0=ram(RNG);in_call=detector.loaded;
+                target=count0+1+$urandom%3000;
+                bridge_write(THOUSANDS,target/1000);bridge_write(UNITS,target%1000);
+                offset=$urandom%12;
+                fork
+                    bridge_write(ACTION,1);
+                    begin repeat(6+offset)@(negedge clk);want_freeze=0;end
+                join
+                wait_answered();
+                if(decimal(counter.count)==target)step_races=step_races+1;
+                else if(decimal(counter.count)!=count0 || ram(RNG)!==word0)begin
+                    $display("step race: count %0d from %0d, target %0d",decimal(counter.count),count0,target);
+                    errors=errors+1;
+                end
+                @(negedge clk);want_freeze=1;
+                settle_jump(target,0,"step race");
+            end
+            check("after step races");
+            // The request arriving in the very clock the freeze lands, a few
+            // clocks either side: the guest's last bus access may still be
+            // in flight in the memory map, which refuses the jump until the
+            // IWRAM port is free, and its store may land in the claim clock.
+            for(integer n=0;n<300;n=n+1)begin
+                integer stores_before,offset;
+                stores_before=jump_stores;
+                count0=decimal(counter.count);
+                target=count0+1+$urandom%3;
+                bridge_write(THOUSANDS,target/1000);bridge_write(UNITS,target%1000);
+                offset=$urandom%5;
+                fork
+                    bridge_write(ACTION,1);
+                    begin
+                        @(negedge clk);
+                        while(jump_setting.request_sync[1]==jump_setting.request_sync[2])@(negedge clk);
+                        if(offset<2)want_freeze=1;
+                        repeat(offset)@(negedge clk);
+                        want_freeze=1;
+                    end
+                join
+                wait_answered();
+                if(jump_stores!=stores_before)begin
+                    count0=decimal(claim_count)+claim_advance;word0=claim_value;in_call=0;
+                    // That guest step alone reached the target: the jump took
+                    // no step and stored the value as it was.
+                    if(count0==target)begin count0=target-1;word0=detector.previous;end
+                    freeze_races=freeze_races+1;
+                    settle_jump(target,0,"freeze race");
+                end else begin
+                    @(negedge clk);want_freeze=0;
+                    repeat(100+$urandom%2000)@(posedge clk);
+                end
+            end
+            check("after freeze races");
+            // A Memories save asked for while a jump runs waits for it and
+            // saves the jumped word; a load asked for during one waits too,
+            // then loads that word and restarts the count from it.
+            for(integer n=0;n<40;n=n+1)begin
+                freeze();
+                count0=decimal(counter.count);word0=ram(RNG);in_call=detector.loaded;
+                target=count0+20000+$urandom%3000;
+                ask_jump(target);
+                while(!jumping && (jump_request || jump_setting.outstanding))@(negedge clk);
+                if(!jumping)begin
+                    if(!in_call)begin $display("Memories race: jump refused outside a call");errors=errors+1;end
+                end else if(n%2==0)begin
+                    save_word(word);
+                    if(jumping || decimal(counter.count)!=target || word!==lcg_steps(word0,target-count0))begin
+                        $display("save raced a jump: saved %h, count %0d, target %0d",word,decimal(counter.count),target);
+                        errors=errors+1;
+                    end
+                    save_races=save_races+1;
+                end else begin
+                    restore(0,0);
+                    if(jumping || base!==lcg_steps(word0,target-count0))begin
+                        $display("load raced a jump: loaded %h",base);errors=errors+1;
+                    end
+                    load_races=load_races+1;
+                end
+                wait_answered();
+                @(negedge clk);want_freeze=0;
+                repeat(2000)@(posedge clk);
+                check("after a Memories race");
+            end
+            // One jump to 999999.
+            freeze();
+            count0=decimal(counter.count);word0=ram(RNG);in_call=detector.loaded;
+            while(in_call)begin
+                want_freeze=0;repeat(1000+$urandom%1000)@(negedge clk);freeze();
+                count0=decimal(counter.count);word0=ram(RNG);in_call=detector.loaded;
+            end
+            ask_jump(999999);wait_answered();
+            repeat(8)@(negedge clk);
+            if(decimal(counter.count)!=999999 || ram(RNG)!==lcg_steps(word0,999999-count0))begin
+                $display("999999: count %0d, word %h",decimal(counter.count),ram(RNG));errors=errors+1;
+            end
+            watch=1;want_freeze=0;
+            while(watch)@(posedge clk);
+            repeat(8)@(posedge clk);
+            if(first_store!==lcg(lcg_steps(word0,999999-count0)) || decimal(counter.count)<1000000)begin
+                $display("after 999999: stored %h, count %0d",first_store,decimal(counter.count));errors=errors+1;
+            end
+            // Past 999999: refused.
+            freeze();word0=ram(RNG);count0=decimal(counter.count);
+            ask_jump(999999);wait_answered();
+            if(ram(RNG)!==word0 || decimal(counter.count)!=count0)errors=errors+1;
+            want_freeze=0;
+            // Interrupts stepping the generator inside main-side calls.
+            @(negedge clk);counter_reset=1;reset=1;repeat(20)@(negedge clk);reset=0;counter_reset=0;
+            base=0;
+            repeat(20000)@(posedge clk);
+            poke(32'h03005D8C,1);
+            repeat(20000)@(posedge clk);
+            for(integer n=0;n<100;n=n+1)jump_at_random(n%2 ? 3 : 2000,1,"interrupts stepping");
+            check("after jumps with interrupts stepping");
+            $display("RNG jump: %0d carried, %0d refused inside a call, %0d undone by a call's late store after an interrupt step, %0d step races carried, %0d jumps claimed as the freeze landed (%0d with the guest's own step counted in the claim clock), %0d guest stores counted mid-jump, %0d saves and %0d loads asked for mid-jump; guest ran during a jump %0d times",
+                jumps,refused,undone,step_races,freeze_races,claim_advances,late_stores,save_races,load_races,guest_ran);
+            if(save_races<5 || load_races<5 || freeze_races<20)errors=errors+1;
+            if(guest_ran)errors=errors+1;
+        end
+    endtask
+`endif
     parameter integer RESTORES=1000;
     integer restores_inside=0,restores_ahead=0,misses=0,behind=0,restore_time=0;
     initial begin
@@ -270,11 +598,11 @@ module gba_rng_cpu_tb;
                 // had stepped it twice): the count cannot go below 0, so it
                 // stays one ahead of the position from then on.
                 behind=behind+1;
-                if(decimal(counter.advances)!==distance(base,ram(RNG))+1)misses=misses+1;
-            end else if(decimal(counter.advances)!==distance(base,ram(RNG)))begin
+                if(decimal(counter.count)!==distance(base,ram(RNG))+1)misses=misses+1;
+            end else if(decimal(counter.count)!==distance(base,ram(RNG)))begin
                 misses=misses+1;
                 if(misses<6)$display("restore %0d at %0d: count %0d, position %0d since the load",n,restore_time,
-                    decimal(counter.advances),distance(base,ram(RNG)));
+                    decimal(counter.count),distance(base,ram(RNG)));
             end
         end
         $display("restores: %0d (%0d inside a call, %0d one step ahead), %0d with a wrong count, %0d left the generator behind the load",
@@ -291,6 +619,9 @@ module gba_rng_cpu_tb;
         repeat(20000)@(posedge clk);
         check("IWRAM code first after a reset");report("IWRAM MLA pairs from a reset");
         if(!detector.locked)errors=errors+1;
+`ifdef GBK_RNG_JUMP
+        jump_checks();
+`endif
         $display("generator loads at the taps: %0d cache hits, %0d misses, %0d read data mismatches; %0d steps, %0d steps back",
             hit_reads,miss_reads,bad_reads,steps_seen,backs);
         if(bad_reads || misses)errors=errors+1;
